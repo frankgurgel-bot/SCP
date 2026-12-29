@@ -46,6 +46,8 @@ input,select,textarea{font:inherit;color:inherit}
 .btn.perigo{background:#fff;color:var(--vermelho);border:1px solid #fecaca}
 .btn.perigo:hover{background:#fef2f2}
 .card-user{padding:14px 16px;margin-bottom:10px}
+.input-preco{width:88px;height:30px;padding:0 7px;text-align:right;border:1px solid #cbd5e1;border-radius:6px;font-size:12.5px}
+.input-preco:focus{outline:none;border-color:var(--azul2);box-shadow:0 0 0 3px rgba(31,111,178,.12)}
 .user-topo{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
 .user-acoes{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .perms{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 18px;margin-top:12px;padding-top:12px;border-top:1px solid var(--linha)}
@@ -194,7 +196,7 @@ tbody tr:hover{background:#f8fafc}
       </div>
     </div>
 
-    <p class="rodape-versao"><span id="versaoLogin">V 0.2.0</span> · <span id="quemEntrou"></span></p>
+    <p class="rodape-versao"><span id="versaoLogin">V 0.4.0</span> · <span id="quemEntrou"></span></p>
   </div>
 </div>
 
@@ -309,7 +311,9 @@ async function exigirSessao(){
 async function carregarTudo(){
   exigirSessao();
   CARREGANDO = true;
-  var db = { combustiveis:[], fornecedores:[], tanques:[], vendas:[], compras:[], historico:[], versoes:[], perfis:[] };
+  var db = { combustiveis:[], fornecedores:[], tanques:[], vendas:[], compras:[], historico:[],
+             postos:[], caminhoes:[], formas:[], precos:[], carradas:[], notas:[], itens:[],
+             versoes:[], perfis:[] };
 
   var res = await Promise.all([
     CLIENTE.from("combustiveis").select("*").order("ordem"),
@@ -318,10 +322,17 @@ async function carregarTudo(){
     CLIENTE.from("vendas").select("*").order("data", { ascending:false }).limit(5000),
     CLIENTE.from("compras").select("*").order("data", { ascending:false }).limit(5000),
     CLIENTE.from("historico_diario").select("data,p1,p2").order("data"),
+    CLIENTE.from("postos").select("*").order("nome"),
+    CLIENTE.from("caminhoes").select("*").order("nome"),
+    CLIENTE.from("formas_pagamento").select("*").order("ordem"),
+    CLIENTE.from("precos").select("*"),
+    CLIENTE.from("carradas").select("*").order("data", { ascending:false }).limit(2000),
+    CLIENTE.from("notas_fiscais").select("*").order("criado_em", { ascending:false }).limit(4000),
+    CLIENTE.from("nf_itens").select("*").limit(8000),
     CLIENTE.from("versoes").select("*").order("criado_em", { ascending:false })
   ]);
 
-  var nomes = ["combustiveis","fornecedores","tanques","vendas","compras","historico_diario","versoes"];
+  var nomes = ["combustiveis","fornecedores","tanques","vendas","compras","historico_diario","postos","caminhoes","formas_pagamento","precos","carradas","notas_fiscais","nf_itens","versoes"];
   for (var i = 0; i < res.length; i++){
     if (res[i].error) throw new Error("Erro ao ler " + nomes[i] + ": " + res[i].error.message);
   }
@@ -334,7 +345,14 @@ async function carregarTudo(){
   db.historico    = (res[5].data || []).map(function(h){
     return { data: h.data, p1: Number(h.p1) || 0, p2: Number(h.p2) || 0 };
   });
-  db.versoes      = res[6].data || [];
+  db.postos       = res[6].data || [];
+  db.caminhoes    = res[7].data || [];
+  db.formas       = res[8].data || [];
+  db.precos       = res[9].data || [];
+  db.carradas     = res[10].data || [];
+  db.notas        = res[11].data || [];
+  db.itens        = res[12].data || [];
+  db.versoes      = res[13].data || [];
 
   if (ehAdmin()){
     var p = await CLIENTE.from("perfis")
@@ -404,6 +422,25 @@ async function chamarFuncaoUsuarios(corpo){
   return { ok:true, dados: dados };
 }
 
+/* ---------- fechar / reabrir carrada ---------- */
+async function fecharCarrada(id){
+  var r = await CLIENTE.rpc("fechar_carrada", { p_carrada: id });
+  if (r.error) return { ok:false, erro: r.error.message };
+  return { ok:true, dados: r.data };
+}
+async function reabrirCarrada(id){
+  var r = await CLIENTE.rpc("reabrir_carrada", { p_carrada: id });
+  if (r.error) return { ok:false, erro: r.error.message };
+  return { ok:true, dados: r.data };
+}
+
+/* ---------- zerar movimentos ---------- */
+async function zerarMovimentos(){
+  var r = await CLIENTE.rpc("zerar_movimentos", { confirmacao: "ZERAR" });
+  if (r.error) return { ok:false, erro: r.error.message };
+  return { ok:true, dados: r.data };
+}
+
 /* ---------- usuários (só admin) ---------- */
 async function mudarPapel(id, papel){
   return alterar("perfis", id, { papel: papel });
@@ -437,7 +474,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.2.0";
+var VERSAO = "V 0.4.0";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -786,12 +823,16 @@ var ICONES = {
   relatorios: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 21V9"/><path d="M9 21V3"/><path d="M15 21v-7"/><path d="M21 21V6"/></svg>',
   cadastros: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 7 19.4a1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0-1.2-2.9H1a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 2.6 7a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 7 2.6h.1A1.7 1.7 0 0 0 8.8 1V1a2 2 0 1 1 4 0v.1A1.7 1.7 0 0 0 15 2.6a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>'
 };
+ICONES.postos = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v15"/><path d="M3 21h12"/><path d="M14 9h3a2 2 0 0 1 2 2v6a1.5 1.5 0 0 0 3 0v-7l-3-3"/><path d="M7 8h4"/></svg>';
+
 var MENU = [
   { id:"painel", nome:"Painel" },
   { id:"vendas", nome:"Vendas" },
   { id:"compras", nome:"Compras" },
+  { id:"carradas", nome:"Carradas" },
   { id:"estoque", nome:"Estoque" },
   { id:"relatorios", nome:"Relatórios" },
+  { id:"postos", nome:"Postos" },
   { id:"cadastros", nome:"Cadastros" }
 ];
 
@@ -814,11 +855,79 @@ function ir(tela){
   host.innerHTML = "";
   window.scrollTo(0, 0);
   if (tela === "painel") telaPainel(host);
+  else if (tela === "postos") telaPostos(host);
   else if (tela === "vendas") telaVendas(host);
   else if (tela === "compras") telaCompras(host);
+  else if (tela === "carradas") telaCarradas(host);
   else if (tela === "estoque") telaEstoque(host);
   else if (tela === "relatorios") telaRelatorios(host);
   else if (tela === "cadastros") telaCadastros(host);
+}
+
+/* ============================================================
+   TELA: POSTOS
+   ============================================================ */
+function telaPostos(host){
+  var pode = PODE("gerenciar_cadastros");
+
+  var html = '<div class="cabecalho"><div><h2 class="titulo">Postos</h2>' +
+    '<p class="sub">Cada posto com seu CNPJ e inscrição estadual. As vendas e as carradas usam estes nomes.</p></div></div>';
+
+  if (pode){
+    html += '<div class="card" style="padding:16px;margin-bottom:14px">' +
+      '<h3 style="font-size:13.5px;margin-bottom:10px">Novo posto</h3>' +
+      '<form id="fPosto" class="form-linha">' +
+        '<div class="campo"><label>Nome</label><input name="nome" placeholder="Ex.: Auto Posto Icavel — Iguatu" required></div>' +
+        '<div class="campo"><label>CNPJ</label><input name="cnpj" placeholder="00.000.000/0000-00"></div>' +
+        '<div class="campo"><label>Inscrição estadual</label><input name="ie"></div>' +
+        '<div class="campo"><label>Cidade</label><input name="cidade"></div>' +
+        '<div class="campo"><label>UF</label><input name="uf" maxlength="2" style="max-width:70px"></div>' +
+        '<div class="acoes-form"><button class="btn" type="submit">Adicionar</button></div>' +
+      '</form></div>';
+  }
+
+  var linhas = DB.postos.map(function(p){
+    return '<tr>' +
+      '<td class="negrito">' + esc(p.nome) + '</td>' +
+      '<td>' + esc(p.cnpj || "—") + '</td>' +
+      '<td>' + esc(p.ie || "—") + '</td>' +
+      '<td>' + esc([p.cidade, p.uf].filter(Boolean).join("/") || "—") + '</td>' +
+      '<td>' + (p.ativo === false ? "desativado" : "ativo") + '</td>' +
+      (pode ? '<td><button class="btn perigo mini" data-delposto="' + p.id + '">Excluir</button></td>' : '') +
+    '</tr>';
+  }).join("");
+
+  html += '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
+    '<th>Posto</th><th>CNPJ</th><th>Inscrição estadual</th><th>Cidade/UF</th><th>Situação</th>' +
+    (pode ? '<th></th>' : '') + '</tr></thead><tbody>' +
+    (DB.postos.length ? linhas : '<tr class="vazio-linha"><td colspan="6">Nenhum posto cadastrado.</td></tr>') +
+    '</tbody></table></div></div>';
+
+  host.innerHTML = html;
+
+  var f = document.getElementById("fPosto");
+  if (f) f.onsubmit = function(ev){
+    ev.preventDefault();
+    var btn = ev.target.querySelector('button[type=submit]');
+    btn.disabled = true;
+    gravar("postos", {
+      nome: f.nome.value.trim(), cnpj: f.cnpj.value.trim(), ie: f.ie.value.trim(),
+      cidade: f.cidade.value.trim(), uf: f.uf.value.trim().toUpperCase(), ativo: true
+    }, "Posto cadastrado", btn, function(){ ir("postos"); });
+  };
+
+  Array.prototype.forEach.call(host.querySelectorAll("[data-delposto]"), function(b){
+    b.onclick = function(){
+      var id = b.getAttribute("data-delposto");
+      var p = DB.postos.filter(function(x){ return x.id === id; })[0];
+      var emUso = DB.vendas.some(function(v){ return v.posto === p.nome; }) ||
+                  DB.carradas.some(function(c){ return c.posto === p.nome; }) ||
+                  (DB.tanques || []).some(function(t){ return t.posto === p.nome; });
+      if (emUso){ alert("Não é possível excluir: este posto já tem vendas, carradas ou tanques."); return; }
+      if (!confirm("Excluir o posto " + p.nome + "?")) return;
+      apagar("postos", id, "Posto excluído", function(){ ir("postos"); });
+    };
+  });
 }
 
 /* ============================================================
@@ -982,10 +1091,11 @@ function telaVendas(host){
     '</select></div>' +
     '<div class="campo"><label>Litros</label><input name="litros" inputmode="decimal" placeholder="0,00" required></div>' +
     '<div class="campo"><label>Preço por litro</label><input name="preco" inputmode="decimal" placeholder="0,00" required></div>' +
-    '<div class="campo"><label>Pagamento</label><select name="pagamento">' +
-      PAGAMENTOS.map(function(p){ return '<option>' + p + '</option>'; }).join("") + '</select></div>' +
+    '<div class="campo"><label>Pagamento</label><select name="pagamento" id="selPagamento">' +
+      DB.formas.map(function(f){ return '<option value="' + esc(f.nome) + '">' + esc(f.nome) + '</option>'; }).join("") +
+    '</select></div>' +
     '<div class="acoes-form"><button class="btn" type="submit">Lançar venda</button></div>' +
-    '</form></div>';
+    '</form><p class="sub" id="avisoPreco" style="margin-top:8px;font-size:11.5px"></p></div>';
 
   var totalLitros = DB.vendas.reduce(function(s,v){ return s + (v.litros || 0); }, 0);
   var totalReceita = DB.vendas.reduce(function(s,v){ return s + (v.valor_total || 0); }, 0);
@@ -1008,6 +1118,38 @@ function telaVendas(host){
     '</tr></thead><tbody id="tbVendas"></tbody></table></div></div>';
 
   host.innerHTML = html;
+
+  // ---- preço vem do cadastro de preços ----
+  function precoDoCadastro(combId, formaNome){
+    var forma = (DB.formas || []).filter(function(f){ return f.nome === formaNome; })[0];
+    var exato = (DB.precos || []).filter(function(p){
+      return p.combustivel_id === combId && forma && p.forma_pagamento_id === forma.id;
+    })[0];
+    if (exato) return { preco: Number(exato.preco_litro), origem: "cadastrado para " + formaNome };
+    var padrao = (DB.precos || []).filter(function(p){
+      return p.combustivel_id === combId && !p.forma_pagamento_id;
+    })[0];
+    if (padrao) return { preco: Number(padrao.preco_litro), origem: "preço padrão do combustível" };
+    return null;
+  }
+
+  function atualizarPrecoVenda(){
+    var f = document.getElementById("fVenda");
+    var r = precoDoCadastro(f.combustivel_id.value, f.pagamento.value);
+    var aviso = document.getElementById("avisoPreco");
+    if (r){
+      f.preco.value = String(r.preco).replace(".", ",");
+      aviso.textContent = "Preço aplicado: R$ " + n2(r.preco) + " (" + r.origem + ")";
+      aviso.style.color = "var(--txt3)";
+    } else {
+      aviso.textContent = "Sem preço cadastrado para este combustível — informe o preço à mão.";
+      aviso.style.color = "#b45309";
+    }
+  }
+
+  document.getElementById("fVenda").combustivel_id.onchange = atualizarPrecoVenda;
+  document.getElementById("fVenda").pagamento.onchange = atualizarPrecoVenda;
+  atualizarPrecoVenda();
 
   document.getElementById("fVenda").onsubmit = function(ev){
     ev.preventDefault();
@@ -1161,6 +1303,347 @@ function telaCompras(host){
     graficoBarras(gf, itens.map(function(i){ return i.nome; }),
       [{ nome:"Valor", cor:"#0f172a", valores: itens.map(function(i){ return i.valor; }) }], brl);
   }
+}
+
+/* ============================================================
+   TELA: CARRADAS  (carrada -> notas fiscais -> itens)
+   ============================================================ */
+var CARRADA_ABERTA = null;
+
+function notasDaCarrada(id){
+  return DB.notas.filter(function(n){ return n.carrada_id === id; });
+}
+function itensDaNota(id){
+  return DB.itens.filter(function(i){ return i.nota_id === id; });
+}
+function totalCarrada(id){
+  return notasDaCarrada(id).reduce(function(s,n){ return s + (Number(n.valor_total) || 0); }, 0);
+}
+function litrosCarrada(id){
+  var t = 0;
+  notasDaCarrada(id).forEach(function(n){
+    itensDaNota(n.id).forEach(function(i){ t += Number(i.quantidade) || 0; });
+  });
+  return t;
+}
+
+function nomeCaminhao(id){
+  var c = (DB.caminhoes || []).filter(function(x){ return x.id === id; })[0];
+  return c ? c.nome : "—";
+}
+function capacidadeCarrada(c){
+  var cam = (DB.caminhoes || []).filter(function(x){ return x.id === c.caminhao_id; })[0];
+  return cam ? Number(cam.capacidade_litros) : null;
+}
+function progressoLitros(c){
+  var feito = Number(c.litros_total) || 0;
+  var cap = capacidadeCarrada(c);
+  if (!cap) return lit(feito);
+  var pct = Math.round(feito / cap * 100);
+  var cor = c.fechada ? "#15803d" : (pct >= 100 ? "#1f6fb2" : "#b45309");
+  return '<span style="color:' + cor + ';font-weight:600">' + lit(feito) + '</span>' +
+         '<span style="color:var(--txt3);font-size:11px"> / ' + lit(cap) + ' (' + pct + '%)</span>';
+}
+
+function telaCarradas(host){
+  var pode = PODE("lancar_compras");
+
+  if (CARRADA_ABERTA) return telaCarradaDetalhe(host, CARRADA_ABERTA);
+
+  var html = '<div class="cabecalho"><div><h2 class="titulo">Carradas</h2>' +
+    '<p class="sub">Uma carrada é a viagem do caminhão. Dentro dela vão uma ou mais notas fiscais, ' +
+    'e cada nota tem um ou mais produtos.</p></div></div>';
+
+  if (pode){
+    html += '<div class="card" style="padding:16px;margin-bottom:14px">' +
+      '<h3 style="font-size:13.5px;margin-bottom:10px">Nova carrada</h3>' +
+      '<form id="fCarrada" class="form-linha">' +
+        '<div class="campo"><label>Data</label><input name="data" type="date" required></div>' +
+        '<div class="campo"><label>Posto</label><select name="posto" required>' +
+          DB.postos.map(function(p){ return '<option>' + esc(p.nome) + '</option>'; }).join("") +
+        '</select></div>' +
+        '<div class="campo"><label>Fornecedor</label><select name="fornecedor_id"><option value="">—</option>' +
+          DB.fornecedores.map(function(f){ return '<option value="' + f.id + '">' + esc(f.nome) + '</option>'; }).join("") +
+        '</select></div>' +
+        '<div class="campo"><label>Transportadora</label><input name="transportadora" placeholder="Ex.: TMP Terminais"></div>' +
+        '<div class="campo"><label>Motorista</label><input name="motorista"></div>' +
+        '<div class="campo"><label>Caminhão</label><select name="caminhao_id" id="selCaminhao" required>' +
+          '<option value="">— escolha —</option>' +
+          DB.caminhoes.map(function(c){
+            return '<option value="' + c.id + '">' + esc(c.nome) + ' · ' + lit(c.capacidade_litros) + '</option>';
+          }).join("") +
+        '</select></div>' +
+        '<div class="campo"><label>Placa</label><input name="placa" placeholder="UVEDG04"></div>' +
+        '<div class="campo"><label>Frete (R$)</label><input name="valor_frete" inputmode="decimal" placeholder="0,00"></div>' +
+        '<div class="acoes-form"><button class="btn" type="submit">Abrir carrada</button></div>' +
+      '</form></div>';
+  }
+
+  var lista = DB.carradas.slice().sort(function(a,b){ return a.data < b.data ? 1 : -1; });
+  var corpo = lista.length ? lista.map(function(c){
+    var nfs = notasDaCarrada(c.id).length;
+    return '<tr data-abrir="' + c.id + '" style="cursor:pointer">' +
+      '<td>' + dataBR(c.data) + '</td>' +
+      '<td class="negrito">' + esc(c.posto) + '</td>' +
+      '<td>' + esc(nomeCaminhao(c.caminhao_id)) + '</td>' +
+      '<td>' + esc(fornNome(c.fornecedor_id)) + '</td>' +
+      '<td class="num">' + n0(nfs) + '</td>' +
+      '<td class="num">' + progressoLitros(c) + '</td>' +
+      '<td>' + (c.fechada
+        ? '<span class="badge-papel" style="background:#dcfce7;color:#166534">fechada</span>'
+        : '<span class="badge-papel" style="background:#fef3c7;color:#92400e">aberta</span>') + '</td>' +
+      '<td class="num negrito">' + brl(totalCarrada(c.id)) + '</td>' +
+    '</tr>';
+  }).join("") : '<tr class="vazio-linha"><td colspan="8">Nenhuma carrada registrada. Use o formulário acima.</td></tr>';
+
+  html += '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
+    '<th>Data</th><th>Posto</th><th>Caminhão</th><th>Fornecedor</th>' +
+    '<th class="num">NFs</th><th class="num">Litros</th><th>Situação</th><th class="num">Valor</th>' +
+    '</tr></thead><tbody>' + corpo + '</tbody></table></div></div>';
+
+  host.innerHTML = html;
+
+  Array.prototype.forEach.call(host.querySelectorAll("[data-abrir]"), function(tr){
+    tr.onclick = function(){ CARRADA_ABERTA = tr.getAttribute("data-abrir"); ir("carradas"); };
+  });
+
+  var f = document.getElementById("fCarrada");
+  if (f) f.onsubmit = function(ev){
+    ev.preventDefault();
+    var btn = ev.target.querySelector('button[type=submit]');
+    btn.disabled = true;
+    if (!f.caminhao_id.value){ alert("Escolha o caminhão da carrada."); btn.disabled = false; return; }
+    inserir("carradas", {
+      data: f.data.value, posto: f.posto.value,
+      caminhao_id: f.caminhao_id.value,
+      fornecedor_id: f.fornecedor_id.value || null,
+      transportadora: f.transportadora.value.trim() || null,
+      motorista: f.motorista.value.trim() || null,
+      placa: f.placa.value.trim().toUpperCase() || null,
+      valor_frete: toNum(f.valor_frete.value) || 0
+    }).then(async function(r){
+      if (!r.ok){ alert("Não foi possível criar a carrada:\n\n" + r.erro); btn.disabled = false; return; }
+      var nova = (r.dados && r.dados[0]) || null;
+      await recarregar();
+      if (nova){ CARRADA_ABERTA = nova.id; }
+      flash("Carrada aberta. Agora lance as notas fiscais.");
+      ir("carradas");
+    });
+  };
+}
+
+/* ---------- detalhe da carrada ---------- */
+function telaCarradaDetalhe(host, id){
+  var c = DB.carradas.filter(function(x){ return x.id === id; })[0];
+  if (!c){ CARRADA_ABERTA = null; return ir("carradas"); }
+
+  var pode = PODE("lancar_compras");
+  var nfs = notasDaCarrada(id);
+
+  var cap = capacidadeCarrada(c);
+  var feito = Number(c.litros_total) || 0;
+  var falta = cap ? Math.max(0, cap - feito) : 0;
+  var completo = cap && Math.abs(feito - cap) < 0.01;
+
+  var html = '<div class="cabecalho">' +
+    '<div><h2 class="titulo">Carrada de ' + dataBR(c.data) + ' · ' + esc(c.posto) + '</h2>' +
+    '<p class="sub">' + esc(nomeCaminhao(c.caminhao_id)) +
+      (cap ? ' (' + lit(cap) + ')' : '') +
+      ' · ' + esc(fornNome(c.fornecedor_id)) +
+      (c.placa ? ' · placa ' + esc(c.placa) : '') +
+      (c.motorista ? ' · motorista ' + esc(c.motorista) : '') +
+      (c.transportadora ? ' · ' + esc(c.transportadora) : '') + '</p></div>' +
+    '<div class="acoes-form">' +
+      (c.fechada
+        ? '<span class="badge-papel" style="background:#dcfce7;color:#166534">fechada</span>'
+        : '<span class="badge-papel" style="background:#fef3c7;color:#92400e">aberta</span>') +
+      (!c.fechada && completo && pode ? '<button class="btn" id="btnFechar">Fechar carrada</button>' : '') +
+      (c.fechada && PODE("excluir_lancamentos") ? '<button class="btn sec" id="btnReabrir">Reabrir</button>' : '') +
+      '<button class="btn sec" id="btnVoltar">Voltar</button>' +
+    '</div></div>';
+
+  html += '<div class="kpis">' +
+    '<div class="card kpi"><span class="kpi-label">Litros na carrada</span><div class="kpi-valor">' + lit(feito) + '</div>' +
+      '<div class="kpi-nota">' + (cap ? 'de ' + lit(cap) + ' do caminhão' : 'sem caminhão definido') + '</div></div>' +
+    '<div class="card kpi"><span class="kpi-label">' + (completo ? 'Carrada completa' : 'Falta lançar') + '</span>' +
+      '<div class="kpi-valor" style="color:' + (completo ? '#15803d' : '#b45309') + '">' +
+      (completo ? '✓' : lit(falta)) + '</div>' +
+      '<div class="kpi-nota">' + (c.fechada ? 'carrada fechada' : 'carrada aberta') + '</div></div>' +
+    '<div class="card kpi"><span class="kpi-label">Notas fiscais</span><div class="kpi-valor">' + n0(nfs.length) + '</div></div>' +
+    '<div class="card kpi"><span class="kpi-label">Valor das notas</span><div class="kpi-valor">' + brl(totalCarrada(id)) + '</div>' +
+      '<div class="kpi-nota">frete ' + brl(c.valor_frete || 0) + '</div></div>' +
+    '</div>';
+
+  if (!completo && cap && !c.fechada){
+    html += '<div class="card" style="padding:14px 16px;margin-bottom:14px;border:1px solid #fde68a;background:#fffbeb">' +
+      '<p class="sub" style="margin:0;color:#92400e"><strong>Faltam ' + lit(falta) + '</strong> para completar os ' +
+      lit(cap) + ' do ' + esc(nomeCaminhao(c.caminhao_id)) + '. A carrada só pode ser fechada quando o total bater exatamente.</p></div>';
+  }
+
+  if (pode && !c.fechada){
+    html += '<div class="card" style="padding:16px;margin-bottom:14px">' +
+      '<h3 style="font-size:13.5px;margin-bottom:10px">Adicionar nota fiscal</h3>' +
+      '<form id="fNota" class="form-linha">' +
+        '<div class="campo"><label>Número da NF</label><input name="numero" placeholder="602914" required></div>' +
+        '<div class="campo"><label>Série</label><input name="serie" placeholder="7" style="max-width:80px"></div>' +
+        '<div class="campo"><label>Emissão</label><input name="data_emissao" type="date"></div>' +
+        '<div class="campo"><label>Emitente</label><input name="emitente_nome" placeholder="PETROVIA"></div>' +
+        '<div class="campo"><label>CNPJ do emitente</label><input name="emitente_cnpj" placeholder="02.639.582/0001-86"></div>' +
+        '<div class="campo" style="flex:2"><label>Chave de acesso (44 dígitos)</label><input name="chave_acesso" inputmode="numeric"></div>' +
+        '<div class="acoes-form"><button class="btn" type="submit">Adicionar nota</button></div>' +
+      '</form></div>';
+  }
+
+  if (!nfs.length){
+    html += '<div class="card" style="padding:18px"><p class="sub" style="margin:0">Nenhuma nota nesta carrada ainda.</p></div>';
+  }
+
+  nfs.forEach(function(n){
+    var itens = itensDaNota(n.id);
+    var totalItens = itens.reduce(function(s,i){ return s + (Number(i.valor_total) || 0); }, 0);
+    var litrosItens = itens.reduce(function(s,i){ return s + (Number(i.quantidade) || 0); }, 0);
+
+    html += '<div class="card" style="padding:16px;margin-bottom:12px">' +
+      '<div class="user-topo"><div>' +
+        '<div class="negrito">NF ' + esc(n.numero) + (n.serie ? ' · série ' + esc(n.serie) : '') + '</div>' +
+        '<div class="sub" style="font-size:11.5px">' + esc(n.emitente_nome || "—") +
+          (n.emitente_cnpj ? ' · ' + esc(n.emitente_cnpj) : '') +
+          (n.data_emissao ? ' · emitida em ' + dataBR(n.data_emissao) : '') + '</div>' +
+      '</div><div class="user-acoes">' +
+        '<span class="badge-papel">' + lit(litrosItens) + '</span>' +
+        '<span class="badge-papel" style="background:#e8f1f9;color:#1f6fb2">' + brl(totalItens) + '</span>' +
+        (pode ? '<button class="btn perigo mini" data-delnf="' + n.id + '">Excluir nota</button>' : '') +
+      '</div></div>';
+
+    if (itens.length){
+      html += '<div class="tabela-wrap" style="margin-top:10px"><table><thead><tr>' +
+        '<th>Produto</th><th>Descrição na nota</th><th class="num">Qtd (L)</th>' +
+        '<th class="num">R$/L</th><th class="num">Total</th>' + (pode ? '<th></th>' : '') +
+        '</tr></thead><tbody>' + itens.map(function(i){
+          return '<tr>' +
+            '<td class="negrito">' + esc(combNome(i.combustivel_id)) + '</td>' +
+            '<td style="white-space:normal;font-size:12px">' + esc(i.descricao || "—") + '</td>' +
+            '<td class="num">' + n2(i.quantidade) + '</td>' +
+            '<td class="num">' + brl(i.preco_unitario) + '</td>' +
+            '<td class="num negrito">' + brl(i.valor_total) + '</td>' +
+            (pode ? '<td><button class="btn perigo mini" data-delitem="' + i.id + '">×</button></td>' : '') +
+          '</tr>';
+        }).join("") + '</tbody></table></div>';
+    } else {
+      html += '<p class="sub" style="margin-top:10px">Nenhum produto lançado nesta nota.</p>';
+    }
+
+    if (pode && !c.fechada){
+      html += '<form class="form-linha" data-formitem="' + n.id + '" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--linha)">' +
+        '<div class="campo" style="flex:1.4"><label>Descrição na nota</label>' +
+          '<input name="descricao" placeholder="Ex.: ONU 3475 GASOLINA TIPO C"></div>' +
+        '<div class="campo"><label>Produto</label><select name="combustivel_id">' +
+          DB.combustiveis.map(function(x){ return '<option value="' + x.id + '">' + esc(x.nome) + '</option>'; }).join("") +
+        '</select></div>' +
+        '<div class="campo"><label>Qtd (L)</label><input name="quantidade" inputmode="decimal" placeholder="13000" required></div>' +
+        '<div class="campo"><label>R$/L</label><input name="preco_unitario" inputmode="decimal" placeholder="5,06" required></div>' +
+        '<div class="acoes-form"><button class="btn sec" type="submit">Lançar produto</button></div>' +
+      '</form>';
+    }
+
+    html += '</div>';
+  });
+
+  host.innerHTML = html;
+
+  document.getElementById("btnVoltar").onclick = function(){ CARRADA_ABERTA = null; ir("carradas"); };
+
+  var bf = document.getElementById("btnFechar");
+  if (bf) bf.onclick = function(){
+    if (!confirm("Fechar a carrada de " + dataBR(c.data) + " com " + lit(feito) + "?")) return;
+    bf.disabled = true; bf.textContent = "Fechando…";
+    fecharCarrada(id).then(async function(r){
+      if (!r.ok){
+        alert("Não foi possível fechar:\n\n" + r.erro);
+        bf.disabled = false; bf.textContent = "Fechar carrada";
+        return;
+      }
+      await recarregar();
+      flash("Carrada fechada com " + lit(feito));
+      ir("carradas");
+    });
+  };
+
+  var br = document.getElementById("btnReabrir");
+  if (br) br.onclick = function(){
+    if (!confirm("Reabrir esta carrada para corrigir os lançamentos?")) return;
+    br.disabled = true;
+    reabrirCarrada(id).then(async function(r){
+      if (!r.ok){ alert("Não foi possível reabrir:\n\n" + r.erro); br.disabled = false; return; }
+      await recarregar();
+      flash("Carrada reaberta");
+      ir("carradas");
+    });
+  };
+
+  var fn = document.getElementById("fNota");
+  if (fn) fn.onsubmit = function(ev){
+    ev.preventDefault();
+    var btn = ev.target.querySelector('button[type=submit]');
+    btn.disabled = true;
+    var chave = fn.chave_acesso.value.replace(/\D/g, "");
+    inserir("notas_fiscais", {
+      carrada_id: id,
+      numero: fn.numero.value.trim(),
+      serie: fn.serie.value.trim() || null,
+      data_emissao: fn.data_emissao.value || null,
+      emitente_nome: fn.emitente_nome.value.trim() || null,
+      emitente_cnpj: fn.emitente_cnpj.value.trim() || null,
+      chave_acesso: chave || null,
+      valor_total: 0
+    }).then(async function(r){
+      if (!r.ok){ alert("Não foi possível adicionar a nota:\n\n" + r.erro); btn.disabled = false; return; }
+      await recarregar();
+      flash("Nota adicionada. Agora lance os produtos dela.");
+      ir("carradas");
+    });
+  };
+
+  Array.prototype.forEach.call(host.querySelectorAll("[data-formitem]"), function(fi){
+    fi.onsubmit = function(ev){
+      ev.preventDefault();
+      var btn = fi.querySelector('button[type=submit]');
+      btn.disabled = true;
+      var qtd = toNum(fi.quantidade.value), preco = toNum(fi.preco_unitario.value);
+      if (!qtd || !preco){ alert("Informe a quantidade e o preço por litro."); btn.disabled = false; return; }
+      inserir("nf_itens", {
+        nota_id: fi.getAttribute("data-formitem"),
+        combustivel_id: fi.combustivel_id.value,
+        descricao: fi.descricao.value.trim() || null,
+        quantidade: qtd,
+        preco_unitario: preco,
+        valor_total: 0
+      }).then(async function(r){
+        if (!r.ok){ alert("Não foi possível lançar o produto:\n\n" + r.erro); btn.disabled = false; return; }
+        await recarregar();
+        flash("Produto lançado: " + lit(qtd) + " · " + brl(qtd * preco));
+        ir("carradas");
+      });
+    };
+  });
+
+  Array.prototype.forEach.call(host.querySelectorAll("[data-delnf]"), function(b){
+    b.onclick = function(){
+      if (!confirm("Excluir esta nota e todos os produtos dela?")) return;
+      apagar("notas_fiscais", b.getAttribute("data-delnf"), "Nota excluída", async function(){
+        await recarregar(); ir("carradas");
+      });
+    };
+  });
+
+  Array.prototype.forEach.call(host.querySelectorAll("[data-delitem]"), function(b){
+    b.onclick = function(){
+      if (!confirm("Excluir este produto?")) return;
+      apagar("nf_itens", b.getAttribute("data-delitem"), "Produto excluído", async function(){
+        await recarregar(); ir("carradas");
+      });
+    };
+  });
 }
 
 /* ============================================================
@@ -1429,10 +1912,12 @@ var ABA_CAD = "combustiveis";
 
 function telaCadastros(host){
   var abas = [
+    { id:"precos", nome:"Preços" },
     { id:"combustiveis", nome:"Combustíveis" },
     { id:"tanques", nome:"Tanques" },
     { id:"fornecedores", nome:"Fornecedores" },
     { id:"usuarios", nome:"Usuários" },
+    { id:"zerar", nome:"Zerar" },
     { id:"versoes", nome:"Versões" },
     { id:"backup", nome:"Backup" }
   ];
@@ -1447,7 +1932,9 @@ function telaCadastros(host){
     b.onclick = function(){ ABA_CAD = b.getAttribute("data-aba"); ir("cadastros"); };
   });
 
-  if (ABA_CAD === "usuarios") cadUsuarios();
+  if (ABA_CAD === "precos") cadPrecos();
+  else if (ABA_CAD === "usuarios") cadUsuarios();
+  else if (ABA_CAD === "zerar") cadZerar();
   else if (ABA_CAD === "combustiveis") cadCombustiveis();
   else if (ABA_CAD === "tanques") cadTanques();
   else if (ABA_CAD === "fornecedores") cadFornecedores();
@@ -1595,6 +2082,88 @@ var PERMS = [
   { campo:"gerenciar_usuarios",  nome:"Gerenciar usuários",      desc:"criar pessoas e mudar permissões" }
 ];
 
+function cadPrecos(){
+  var c = document.getElementById("corpoCad");
+  var pode = PODE("gerenciar_cadastros");
+
+  function precoDe(combId, formaId){
+    var p = DB.precos.filter(function(x){
+      return x.combustivel_id === combId &&
+        (formaId ? x.forma_pagamento_id === formaId : !x.forma_pagamento_id);
+    })[0];
+    return p ? Number(p.preco_litro) : null;
+  }
+
+  // tabela: uma linha por combustível, uma coluna por forma de pagamento + padrão
+  var cabecalho = '<th>Combustível</th><th class="num">Padrão</th>' +
+    DB.formas.map(function(f){ return '<th class="num">' + esc(f.nome) + '</th>'; }).join("");
+
+  var linhas = DB.combustiveis.map(function(comb){
+    var celulas = DB.formas.map(function(f){
+      var v = precoDe(comb.id, f.id);
+      if (!pode) return '<td class="num">' + (v === null ? "—" : n2(v)) + '</td>';
+      return '<td class="num"><input class="input-preco" data-comb="' + comb.id + '" data-forma="' + f.id +
+        '" inputmode="decimal" value="' + (v === null ? "" : String(v).replace(".", ",")) + '" placeholder="—"></td>';
+    }).join("");
+
+    var padrao = precoDe(comb.id, null);
+    var celulaPadrao = pode
+      ? '<td class="num"><input class="input-preco" data-comb="' + comb.id + '" data-forma="" inputmode="decimal" value="' +
+        (padrao === null ? "" : String(padrao).replace(".", ",")) + '" placeholder="—"></td>'
+      : '<td class="num">' + (padrao === null ? "—" : n2(padrao)) + '</td>';
+
+    return '<tr><td class="negrito">' + esc(comb.nome) + '</td>' + celulaPadrao + celulas + '</tr>';
+  }).join("");
+
+  c.innerHTML =
+    '<div class="aviso-lista">O <strong>padrão</strong> vale para qualquer forma de pagamento que não tenha preço próprio. ' +
+    'Preencha só o que for diferente — normalmente o <strong>cartão de crédito</strong>, que custa mais por causa da taxa da maquininha. ' +
+    'Toda alteração fica registrada com data.</div>' +
+    '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' + cabecalho +
+    '</tr></thead><tbody>' + linhas + '</tbody></table></div></div>' +
+    (pode ? '<p class="sub" style="margin-top:12px;font-size:11.5px">Digite o valor e saia do campo (ou aperte Enter) para salvar. ' +
+      'Deixe vazio para remover o preço.</p>' : '');
+
+  if (!pode) return;
+
+  Array.prototype.forEach.call(c.querySelectorAll(".input-preco"), function(inp){
+    inp.onblur = salvar;
+    inp.onkeydown = function(ev){ if (ev.key === "Enter"){ ev.preventDefault(); inp.blur(); } };
+  });
+
+  async function salvar(ev){
+    var inp = ev.target || ev;
+    var combId = inp.getAttribute("data-comb");
+    var formaId = inp.getAttribute("data-forma") || null;
+    var texto = (inp.value || "").trim();
+    var existente = DB.precos.filter(function(x){
+      return x.combustivel_id === combId &&
+        (formaId ? x.forma_pagamento_id === formaId : !x.forma_pagamento_id);
+    })[0];
+
+    if (!texto){
+      if (!existente) return;
+      var r = await excluir("precos", existente.id);
+      if (!r.ok){ alert("Não foi possível remover: " + r.erro); return; }
+      flash("Preço removido");
+      await recarregar(); ir("cadastros");
+      return;
+    }
+
+    var valor = toNum(texto);
+    if (!valor || valor <= 0){ alert("Informe um preço maior que zero."); inp.value = existente ? String(existente.preco_litro).replace(".", ",") : ""; return; }
+    if (existente && Math.abs(Number(existente.preco_litro) - valor) < 0.0001) return;
+
+    var resp = existente
+      ? await alterar("precos", existente.id, { preco_litro: valor, atualizado_em: new Date().toISOString() })
+      : await inserir("precos", { combustivel_id: combId, forma_pagamento_id: formaId, preco_litro: valor });
+
+    if (!resp.ok){ alert("Não foi possível salvar: " + resp.erro); return; }
+    flash("Preço salvo: R$ " + n2(valor));
+    await recarregar(); ir("cadastros");
+  }
+}
+
 function cadUsuarios(){
   var c = document.getElementById("corpoCad");
 
@@ -1710,6 +2279,59 @@ function cadUsuarios(){
       await recarregar(); ir("cadastros");
     };
   });
+}
+
+function cadZerar(){
+  var c = document.getElementById("corpoCad");
+
+  if (!PODE("excluir_lancamentos")){
+    c.innerHTML = '<div class="card" style="padding:18px"><p class="sub" style="margin:0">' +
+      'Só quem tem permissão de excluir lançamentos pode zerar movimentos.</p></div>';
+    return;
+  }
+
+  c.innerHTML =
+    '<div class="card" style="padding:16px;margin-bottom:14px;border:1px solid #fecaca">' +
+      '<h3 style="font-size:13.5px;margin-bottom:6px;color:#991b1b">Zerar compras e vendas</h3>' +
+      '<p class="sub" style="margin-bottom:12px">Apaga <strong>todos</strong> os lançamentos de venda e de compra, ' +
+      'incluindo carradas, notas fiscais e seus produtos. Não tem volta.</p>' +
+      '<ul class="sub" style="margin:0 0 12px 18px;font-size:12px;line-height:1.7">' +
+        '<li><strong>Apaga:</strong> vendas, compras, carradas, notas fiscais e itens</li>' +
+        '<li><strong>Preserva:</strong> postos, combustíveis, tanques, fornecedores e usuários</li>' +
+        '<li><strong>Preserva:</strong> o histórico de litros vindo da planilha</li>' +
+      '</ul>' +
+      '<div class="acoes-form"><button class="btn perigo" id="btnZerar">Zerar compras e vendas</button></div>' +
+    '</div>' +
+    '<div class="card" style="padding:16px"><h3 style="font-size:13.5px;margin-bottom:6px">Situação atual</h3>' +
+      '<p class="sub" style="margin:0">' + n0(DB.vendas.length) + ' vendas · ' +
+      n0(DB.compras.length) + ' compras · ' +
+      n0(DB.carradas.length) + ' carradas · ' +
+      n0(DB.notas.length) + ' notas fiscais · ' +
+      n0(DB.itens.length) + ' itens</p></div>';
+
+  document.getElementById("btnZerar").onclick = function(){
+    var qtd = DB.vendas.length + DB.compras.length;
+    if (!confirm("ZERAR TODAS AS COMPRAS E VENDAS?\n\n" +
+      "Serão apagadas " + DB.vendas.length + " vendas, " + DB.compras.length + " compras e " +
+      DB.carradas.length + " carradas.\n\nNão tem como desfazer.")) return;
+
+    var digitado = prompt("Para confirmar, digite ZERAR em letras maiúsculas:");
+    if (digitado !== "ZERAR"){ alert("Operação cancelada."); return; }
+
+    var btn = document.getElementById("btnZerar");
+    btn.disabled = true; btn.textContent = "Zerando…";
+
+    zerarMovimentos().then(async function(r){
+      if (!r.ok){
+        alert("Não foi possível zerar:\n\n" + r.erro);
+        btn.disabled = false; btn.textContent = "Zerar compras e vendas";
+        return;
+      }
+      await recarregar();
+      flash("Zerado: " + r.dados.vendas_apagadas + " vendas e " + r.dados.compras_apagadas + " compras apagadas");
+      ir("cadastros");
+    });
+  };
 }
 
 function cadBackup(){
