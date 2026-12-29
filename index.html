@@ -45,6 +45,14 @@ input,select,textarea{font:inherit;color:inherit}
 .btn.mini{height:30px;padding:0 10px;font-size:12px;border-radius:6px}
 .btn.perigo{background:#fff;color:var(--vermelho);border:1px solid #fecaca}
 .btn.perigo:hover{background:#fef2f2}
+.card-user{padding:14px 16px;margin-bottom:10px}
+.user-topo{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.user-acoes{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.perms{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 18px;margin-top:12px;padding-top:12px;border-top:1px solid var(--linha)}
+.perm-item{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;cursor:pointer}
+.perm-item input{margin-top:2px;flex-shrink:0}
+.perm-txt{display:flex;flex-direction:column;line-height:1.35}
+.perm-txt em{font-style:normal;font-size:11px;color:var(--txt3)}
 .dica-login{font-size:11.5px;color:var(--txt3);line-height:1.5;text-align:center;margin-top:2px}
 .badge-papel{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;padding:2px 7px;border-radius:5px;background:#e8f1f9;color:#1f6fb2}
 .badge-papel.admin{background:#fef3c7;color:#92400e}
@@ -186,7 +194,7 @@ tbody tr:hover{background:#f8fafc}
       </div>
     </div>
 
-    <p class="rodape-versao"><span id="versaoLogin">V 0.1.0</span> · <span id="quemEntrou"></span></p>
+    <p class="rodape-versao"><span id="versaoLogin">V 0.2.0</span> · <span id="quemEntrou"></span></p>
   </div>
 </div>
 
@@ -268,7 +276,9 @@ function entrar(email, senha){ return CLIENTE.auth.signInWithPassword({ email: e
 function sairNuvem(){ return CLIENTE.auth.signOut(); }
 
 async function carregarPerfil(){
-  var r = await CLIENTE.from("perfis").select("nome,email,papel,ativo").single();
+  var r = await CLIENTE.from("perfis")
+    .select("nome,email,papel,ativo,lancar_vendas,lancar_compras,ver_relatorios,gerenciar_cadastros,excluir_lancamentos,gerenciar_usuarios")
+    .single();
   if (r.error) throw new Error("Seu usuário não tem perfil no sistema. Peça ao administrador para liberar o acesso.");
   if (r.data.ativo === false) throw new Error("Seu acesso está desativado. Fale com o administrador.");
   var u = await CLIENTE.auth.getUser();
@@ -276,12 +286,19 @@ async function carregarPerfil(){
     id: u.data.user.id,
     email: r.data.email || u.data.user.email,
     nome: r.data.nome || u.data.user.email,
-    papel: r.data.papel
+    papel: r.data.papel,
+    lancar_vendas:        r.data.lancar_vendas === true,
+    lancar_compras:       r.data.lancar_compras === true,
+    ver_relatorios:       r.data.ver_relatorios === true,
+    gerenciar_cadastros:  r.data.gerenciar_cadastros === true,
+    excluir_lancamentos:  r.data.excluir_lancamentos === true,
+    gerenciar_usuarios:   r.data.gerenciar_usuarios === true
   };
   return USUARIO;
 }
 
-function ehAdmin(){ return USUARIO && USUARIO.papel === "admin"; }
+function PODE(permissao){ return !!(USUARIO && USUARIO[permissao] === true); }
+function ehAdmin(){ return PODE("gerenciar_usuarios"); }
 
 /* ---------- leitura ---------- */
 async function exigirSessao(){
@@ -320,7 +337,9 @@ async function carregarTudo(){
   db.versoes      = res[6].data || [];
 
   if (ehAdmin()){
-    var p = await CLIENTE.from("perfis").select("id,nome,email,papel,ativo").order("nome");
+    var p = await CLIENTE.from("perfis")
+      .select("id,nome,email,papel,ativo,lancar_vendas,lancar_compras,ver_relatorios,gerenciar_cadastros,excluir_lancamentos,gerenciar_usuarios")
+      .order("nome");
     db.perfis = p.data || [];
   }
 
@@ -350,6 +369,39 @@ async function excluir(tabela, id){
   var r = await CLIENTE.from(tabela).delete().eq("id", id);
   if (r.error) return { ok:false, erro: r.error.message };
   return { ok:true };
+}
+
+/* ---------- usuários: criação pela função de servidor ---------- */
+/* O nome da função no Supabase pode ter saído diferente do combinado.
+   Tentamos os endereços conhecidos na ordem; o primeiro que responder vale. */
+var FUNCOES_USUARIOS = [
+  SUPABASE_URL + "/functions/v1/criar-usuario",
+  SUPABASE_URL + "/functions/v1/rapid-action"
+];
+var FUNCAO_USUARIOS = FUNCOES_USUARIOS[0];
+
+async function chamarFuncaoUsuarios(corpo){
+  var s = await CLIENTE.auth.getSession();
+  var token = s.data && s.data.session ? s.data.session.access_token : null;
+  if (!token) return { ok:false, erro: "Sessão expirada. Entre de novo." };
+
+  var r = null, texto = "";
+  for (var i = 0; i < FUNCOES_USUARIOS.length; i++){
+    var endereco = FUNCOES_USUARIOS[i];
+    r = await fetch(endereco, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+      body: JSON.stringify(corpo)
+    });
+    texto = await r.text();
+    // 404 = função não existe neste endereço: tenta o próximo
+    if (r.status !== 404){ FUNCAO_USUARIOS = endereco; break; }
+  }
+  var dados = {};
+  try { dados = JSON.parse(texto); } catch(e) { dados = { erro: texto || ("Erro " + r.status) }; }
+
+  if (!r.ok) return { ok:false, erro: dados.erro || ("Erro " + r.status) };
+  return { ok:true, dados: dados };
 }
 
 /* ---------- usuários (só admin) ---------- */
@@ -385,7 +437,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.1.0";
+var VERSAO = "V 0.2.0";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -1534,59 +1586,128 @@ function cadVersoes(){
     '</tbody></table></div></div>';
 }
 
+var PERMS = [
+  { campo:"lancar_vendas",       nome:"Lançar vendas",           desc:"registrar saída de combustível" },
+  { campo:"lancar_compras",      nome:"Lançar compras",          desc:"registrar entrada de combustível" },
+  { campo:"ver_relatorios",      nome:"Ver relatórios",          desc:"painel, gráficos e histórico" },
+  { campo:"gerenciar_cadastros", nome:"Gerenciar cadastros",     desc:"combustíveis, tanques, fornecedores" },
+  { campo:"excluir_lancamentos", nome:"Excluir lançamentos",     desc:"apagar venda ou compra" },
+  { campo:"gerenciar_usuarios",  nome:"Gerenciar usuários",      desc:"criar pessoas e mudar permissões" }
+];
+
 function cadUsuarios(){
   var c = document.getElementById("corpoCad");
 
-  if (!ehAdmin()){
+  if (!PODE("gerenciar_usuarios")){
     c.innerHTML = '<div class="card" style="padding:18px"><p class="sub" style="margin:0">' +
-      'Só o administrador pode gerenciar usuários e permissões.</p></div>';
+      'Só quem gerencia usuários pode abrir esta aba.</p></div>';
     return;
   }
 
-  var linhas = DB.perfis.map(function(u){
+  // ---------- formulário de novo usuário ----------
+  var form = '<div class="card" style="padding:16px;margin-bottom:14px">' +
+    '<h3 style="font-size:13.5px;margin-bottom:10px">Novo usuário</h3>' +
+    '<form id="fNovoUsuario" class="form-linha">' +
+      '<div class="campo"><label>Nome</label><input name="nome" placeholder="Ex.: João Silva" required></div>' +
+      '<div class="campo"><label>E-mail</label><input name="email" type="email" placeholder="joao@email.com" required></div>' +
+      '<div class="campo"><label>Senha inicial</label><input name="senha" type="text" placeholder="mínimo 8 caracteres" minlength="8" required></div>' +
+      '<div class="acoes-form"><button class="btn" type="submit">Criar usuário</button></div>' +
+    '</form>' +
+    '<p class="sub" style="margin-top:8px;font-size:11.5px">A pessoa entra com este e-mail e senha. ' +
+    'As permissões abaixo já vêm marcadas no básico e você ajusta depois.</p></div>';
+
+  // ---------- lista com permissões ----------
+  var cards = DB.perfis.map(function(u){
     var eu = u.id === USUARIO.id;
-    return '<tr>' +
-      '<td class="negrito">' + esc(u.nome) + (eu ? ' <span class="badge-papel">você</span>' : '') + '</td>' +
-      '<td>' + esc(u.email || "—") + '</td>' +
-      '<td><select data-papel="' + u.id + '"' + (eu ? ' disabled title="Você não pode mudar o próprio papel"' : '') + '>' +
-        '<option value="operador"' + (u.papel === 'operador' ? ' selected' : '') + '>Operador</option>' +
-        '<option value="admin"' + (u.papel === 'admin' ? ' selected' : '') + '>Administrador</option>' +
-      '</select></td>' +
-      '<td>' + (u.ativo === false
-        ? '<span class="badge-papel" style="background:#fee2e2;color:#991b1b">desativado</span>'
-        : '<span class="badge-papel" style="background:#dcfce7;color:#166534">ativo</span>') + '</td>' +
-      '<td>' + (eu ? '' : '<button class="btn sec mini" data-ativar="' + u.id + '" data-estado="' + (u.ativo === false ? '1' : '0') + '">' +
-        (u.ativo === false ? 'Reativar' : 'Desativar') + '</button>') + '</td>' +
-    '</tr>';
+    var boxes = PERMS.map(function(p){
+      var marcado = u[p.campo] === true ? " checked" : "";
+      var trava = eu && p.campo === "gerenciar_usuarios" ? " disabled" : "";
+      return '<label class="perm-item"><input type="checkbox" data-perm="' + p.campo + '" data-user="' + u.id + '"' +
+        marcado + trava + '><span class="perm-txt"><strong>' + p.nome + '</strong><em>' + p.desc + '</em></span></label>';
+    }).join("");
+
+    return '<div class="card card-user">' +
+      '<div class="user-topo">' +
+        '<div><div class="negrito">' + esc(u.nome) + (eu ? ' <span class="badge-papel">você</span>' : '') + '</div>' +
+        '<div class="sub" style="font-size:11.5px">' + esc(u.email || "—") + '</div></div>' +
+        '<div class="user-acoes">' +
+          (u.ativo === false
+            ? '<span class="badge-papel" style="background:#fee2e2;color:#991b1b">desativado</span>'
+            : '<span class="badge-papel" style="background:#dcfce7;color:#166534">ativo</span>') +
+          (eu ? '' : '<button class="btn sec mini" data-ativar="' + u.id + '" data-estado="' + (u.ativo === false ? '1' : '0') + '">' +
+            (u.ativo === false ? 'Reativar' : 'Desativar') + '</button>') +
+          (eu ? '' : '<button class="btn perigo mini" data-excluir="' + u.id + '">Excluir</button>') +
+        '</div>' +
+      '</div>' +
+      '<div class="perms">' + boxes + '</div>' +
+    '</div>';
   }).join("");
 
-  c.innerHTML =
-    '<div class="aviso-lista"><strong>Administrador</strong> lança, apaga e gerencia tudo. ' +
-    '<strong>Operador</strong> lança vendas e compras e vê os relatórios, mas não apaga nem muda cadastros. ' +
-    'Para criar uma pessoa nova: Supabase → Authentication → Users → Add user.</div>' +
-    '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
-    '<th>Nome</th><th>E-mail</th><th>Permissão</th><th>Situação</th><th></th>' +
-    '</tr></thead><tbody>' + linhas + '</tbody></table></div></div>';
+  c.innerHTML = form +
+    '<div class="aviso-lista">Marque o que cada pessoa pode fazer. A mudança vale no próximo acesso dela.</div>' +
+    cards;
 
-  Array.prototype.forEach.call(c.querySelectorAll("[data-papel]"), function(sel){
-    sel.onchange = function(){
-      var id = sel.getAttribute("data-papel");
-      if (!confirm("Mudar a permissão deste usuário para " + sel.value + "?")){ ir("cadastros"); return; }
-      mudarPapel(id, sel.value).then(function(r){
-        if (!r.ok){ alert("Não foi possível alterar: " + r.erro); ir("cadastros"); return; }
-        flash("Permissão alterada"); ir("cadastros");
-      });
+  // criar usuário
+  document.getElementById("fNovoUsuario").onsubmit = async function(ev){
+    ev.preventDefault();
+    var f = ev.target;
+    var btn = f.querySelector('button[type=submit]');
+    btn.disabled = true; btn.textContent = "Criando…";
+    var r = await chamarFuncaoUsuarios({
+      acao: "criar",
+      nome: f.nome.value.trim(),
+      email: f.email.value.trim(),
+      senha: f.senha.value
+    });
+    if (!r.ok){
+      alert("Não foi possível criar:\n\n" + r.erro +
+        "\n\nSe a mensagem falar de função não encontrada, a função de servidor ainda não foi publicada.");
+      btn.disabled = false; btn.textContent = "Criar usuário";
+      return;
+    }
+    flash("Usuário criado: " + f.email.value.trim());
+    await recarregar();
+    ir("cadastros");
+  };
+
+  // marcar/desmarcar permissão
+  Array.prototype.forEach.call(c.querySelectorAll("[data-perm]"), function(cx){
+    cx.onchange = async function(){
+      var id = cx.getAttribute("data-user");
+      var campo = cx.getAttribute("data-perm");
+      var campos = {};
+      campos[campo] = cx.checked;
+      var r = await alterar("perfis", id, campos);
+      if (!r.ok){ alert("Não foi possível salvar: " + r.erro); cx.checked = !cx.checked; return; }
+      flash("Permissão atualizada");
+      // se mudou a minha, recarrega o próprio perfil
+      if (id === USUARIO.id) await abrirSistema();
     };
   });
 
+  // ativar/desativar
   Array.prototype.forEach.call(c.querySelectorAll("[data-ativar]"), function(b){
-    b.onclick = function(){
+    b.onclick = async function(){
       var id = b.getAttribute("data-ativar");
-      var ativoAgora = b.getAttribute("data-estado") === "1";
-      ativarDesativar(id, ativoAgora).then(function(r){
-        if (!r.ok){ alert("Não foi possível alterar: " + r.erro); return; }
-        flash(ativoAgora ? "Usuário reativado" : "Usuário desativado"); ir("cadastros");
-      });
+      var ficaraAtivo = b.getAttribute("data-estado") === "1";
+      var r = await ativarDesativar(id, ficaraAtivo);
+      if (!r.ok){ alert("Não foi possível alterar: " + r.erro); return; }
+      flash(ficaraAtivo ? "Usuário reativado" : "Usuário desativado");
+      await recarregar(); ir("cadastros");
+    };
+  });
+
+  // excluir
+  Array.prototype.forEach.call(c.querySelectorAll("[data-excluir]"), function(b){
+    b.onclick = async function(){
+      var id = b.getAttribute("data-excluir");
+      var u = DB.perfis.filter(function(x){ return x.id === id; })[0];
+      if (!confirm("Excluir definitivamente " + (u ? u.nome : "este usuário") + "?\n\nA conta de acesso será apagada. Os lançamentos que a pessoa fez continuam no sistema.")) return;
+      b.disabled = true;
+      var r = await chamarFuncaoUsuarios({ acao: "excluir", id: id });
+      if (!r.ok){ alert("Não foi possível excluir:\n\n" + r.erro); b.disabled = false; return; }
+      flash("Usuário excluído");
+      await recarregar(); ir("cadastros");
     };
   });
 }
