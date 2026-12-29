@@ -1,0 +1,1714 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auto Posto Icavel — Controle de Vendas, Compras e Estoque</title>
+<style>
+:root{
+  --azul:#0f172a; --azul2:#1f6fb2; --verde:#1a7f4b; --vermelho:#b3261e; --laranja:#e8871a;
+  --bg:#f1f5f9; --card:#ffffff; --linha:#e2e8f0; --txt:#0f172a; --txt2:#64748b; --txt3:#94a3b8;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  background:var(--bg);color:var(--txt);-webkit-font-smoothing:antialiased;font-size:14px}
+button{font:inherit;cursor:pointer;border:none;background:none;color:inherit}
+input,select,textarea{font:inherit;color:inherit}
+[hidden]{display:none!important}
+
+/* ---------- Login ---------- */
+#telaLogin{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+.login-box{width:100%;max-width:380px}
+.marca{display:flex;flex-direction:column;align-items:center;gap:10px;margin-bottom:24px}
+.marca-icone{width:56px;height:56px;border-radius:16px;background:var(--azul);display:flex;align-items:center;justify-content:center}
+.marca h1{font-size:19px;font-weight:650;letter-spacing:-.3px}
+.marca p{font-size:13px;color:var(--txt2)}
+.card{background:var(--card);border:1px solid var(--linha);border-radius:12px}
+.login-card{padding:22px}
+.login-card form{display:flex;flex-direction:column;gap:14px}
+.aviso{display:flex;gap:8px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;
+  border-radius:8px;padding:10px 12px;font-size:12px;line-height:1.45}
+.campo{display:flex;flex-direction:column;gap:5px}
+.campo label{font-size:12px;font-weight:600;color:#334155}
+.campo input,.campo select,.campo textarea{
+  height:38px;padding:0 11px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;outline:none;width:100%}
+.campo textarea{height:auto;padding:9px 11px;resize:vertical}
+.campo input:focus,.campo select:focus,.campo textarea:focus{border-color:var(--azul2);box-shadow:0 0 0 3px rgba(31,111,178,.12)}
+.campo input:disabled{background:#f8fafc;color:var(--txt2)}
+.erro{font-size:12px;color:var(--vermelho)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:38px;padding:0 16px;
+  border-radius:8px;font-weight:600;font-size:13.5px;background:var(--azul);color:#fff;transition:.15s}
+.btn:hover{opacity:.9}
+.btn:disabled{opacity:.55;cursor:default}
+.btn.sec{background:#fff;color:#334155;border:1px solid #cbd5e1}
+.btn.sec:hover{background:#f8fafc}
+.btn.mini{height:30px;padding:0 10px;font-size:12px;border-radius:6px}
+.btn.perigo{background:#fff;color:var(--vermelho);border:1px solid #fecaca}
+.btn.perigo:hover{background:#fef2f2}
+.dica-login{font-size:11.5px;color:var(--txt3);line-height:1.5;text-align:center;margin-top:2px}
+.badge-papel{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;padding:2px 7px;border-radius:5px;background:#e8f1f9;color:#1f6fb2}
+.badge-papel.admin{background:#fef3c7;color:#92400e}
+.rodape-versao{text-align:center;font-size:11px;color:var(--txt3);margin-top:22px;letter-spacing:.3px}
+.senha-olho{position:absolute;right:10px;top:31px;color:var(--txt3);font-size:11px}
+
+/* ---------- App ---------- */
+#telaApp{display:flex;min-height:100vh}
+aside{width:230px;background:#fff;border-right:1px solid var(--linha);display:flex;flex-direction:column;flex-shrink:0}
+.logo{display:flex;align-items:center;gap:10px;padding:16px 18px;border-bottom:1px solid var(--linha)}
+.logo-icone{width:32px;height:32px;border-radius:9px;background:var(--azul);display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.logo-txt strong{display:block;font-size:13.5px;font-weight:650;line-height:1.2}
+.logo-txt span{font-size:11.5px;color:var(--txt2)}
+nav{padding:10px;display:flex;flex-direction:column;gap:2px;flex:1}
+nav button{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:8px;
+  font-size:13.5px;font-weight:500;color:#475569;text-align:left;width:100%}
+nav button:hover{background:#f1f5f9;color:var(--azul)}
+nav button.ativo{background:var(--azul);color:#fff}
+nav button svg{flex-shrink:0;opacity:.9}
+.pe-lateral{border-top:1px solid var(--linha);padding:12px}
+.usuario{margin-bottom:8px;padding:0 4px}
+.usuario strong{display:block;font-size:13px}
+.usuario span{font-size:11.5px;color:var(--txt2)}
+.conteudo{flex:1;min-width:0;display:flex;flex-direction:column}
+main{padding:22px 26px;flex:1}
+.rodape{display:flex;justify-content:space-between;align-items:center;
+  padding:10px 26px;border-top:1px solid var(--linha);background:#fff;font-size:11px;color:var(--txt3)}
+.topo-mobile{display:none}
+
+h2.titulo{font-size:19px;font-weight:650;letter-spacing:-.3px}
+p.sub{font-size:13px;color:var(--txt2);margin-top:2px}
+.cabecalho{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:16px}
+.kpi{padding:15px 16px}
+.kpi-top{display:flex;justify-content:space-between;align-items:flex-start}
+.kpi-label{font-size:11px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:var(--txt2)}
+.kpi-valor{font-size:23px;font-weight:650;letter-spacing:-.5px;margin-top:6px;line-height:1.15}
+.kpi-nota{font-size:11.5px;color:var(--txt2);margin-top:4px}
+.pos{color:var(--verde)}.neg{color:var(--vermelho)}
+
+.grade{display:grid;gap:14px;margin-bottom:14px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}
+.grafico-card{padding:15px 16px}
+.grafico-card h3{font-size:13.5px;font-weight:650}
+.grafico-card .sub{font-size:11.5px;margin-bottom:10px}
+svg.chart{width:100%;height:auto;display:block;overflow:visible}
+.vazio{display:flex;align-items:center;justify-content:center;height:180px;border:1px dashed #cbd5e1;
+  border-radius:10px;font-size:12px;color:var(--txt3);text-align:center;padding:16px}
+
+.tabela-card{overflow:hidden}
+.tabela-topo{display:flex;gap:10px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--linha);flex-wrap:wrap}
+.tabela-topo input,.tabela-topo select{height:34px;padding:0 10px;border:1px solid #cbd5e1;border-radius:7px;background:#fff}
+.tabela-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{background:#f8fafc;font-size:10.5px;text-transform:uppercase;letter-spacing:.4px;color:var(--txt2);
+  font-weight:600;text-align:left;padding:9px 13px;white-space:nowrap;border-bottom:1px solid var(--linha)}
+td{padding:9px 13px;border-bottom:1px solid #f1f5f9;white-space:nowrap}
+tbody tr:hover{background:#f8fafc}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.negrito{font-weight:600}
+.vazio-linha td{text-align:center;color:var(--txt3);padding:34px 10px;font-size:12.5px}
+
+.form-linha{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;padding:15px 16px;align-items:end}
+.form-linha .campo label{font-size:11px}
+.acoes-form{display:flex;gap:8px}
+.total-preview{background:#f8fafc;border-radius:8px;padding:10px 12px;font-size:12.5px;color:var(--txt2)}
+.total-preview strong{color:var(--txt);font-size:14px}
+
+.tanques{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.tanque{padding:15px 16px}
+.tanque-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.tanque-nome{font-size:13.5px;font-weight:650}
+.tanque-sub{font-size:11.5px;color:var(--txt2);margin-top:1px}
+.tag{font-size:9.5px;font-weight:700;padding:2px 6px;border-radius:4px;letter-spacing:.3px}
+.tag.repor{background:#fef2f2;color:var(--vermelho)}
+.tag.ok{background:#f0fdf4;color:var(--verde)}
+.barra{height:7px;border-radius:4px;background:#e2e8f0;overflow:hidden;margin-top:11px}
+.barra span{display:block;height:100%;border-radius:4px;background:var(--verde)}
+.barra span.baixo{background:var(--vermelho)}
+.tanque-base{display:flex;justify-content:space-between;font-size:11px;color:var(--txt2);margin-top:6px}
+
+.abas{display:flex;gap:4px;border-bottom:1px solid var(--linha);margin-bottom:16px;flex-wrap:wrap}
+.abas button{padding:9px 14px;font-size:13px;font-weight:600;color:var(--txt2);border-bottom:2px solid transparent;margin-bottom:-1px}
+.abas button.ativo{color:var(--azul);border-bottom-color:var(--azul)}
+
+.lista-versao{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:600}
+.aviso-lista{background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;border-radius:8px;
+  padding:11px 13px;font-size:12px;line-height:1.5;margin-bottom:14px}
+.flash{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--azul);color:#fff;
+  padding:11px 18px;border-radius:9px;font-size:13px;font-weight:500;box-shadow:0 8px 24px rgba(15,23,42,.25);
+  z-index:99;opacity:0;pointer-events:none;transition:.25s}
+.flash.on{opacity:1;transform:translateX(-50%) translateY(-4px)}
+
+@media(max-width:900px){
+  aside{display:none}
+  #telaApp{flex-direction:column}
+  .topo-mobile{display:flex;align-items:center;justify-content:space-between;background:#fff;
+    border-bottom:1px solid var(--linha);padding:12px 16px;position:sticky;top:0;z-index:20}
+  .topo-mobile .logo{padding:0;border:none}
+  main{padding:16px}
+  .rodape{padding:10px 16px}
+  .kpi-valor{font-size:20px}
+}
+</style>
+</head>
+<body>
+
+<!-- ================= LOGIN ================= -->
+<div id="telaLogin">
+  <div class="login-box">
+    <div class="marca">
+      <div class="marca-icone">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round">
+          <path d="M4 20V9l4-5h8l4 5v11"/><path d="M9 20v-5h6v5"/><path d="M12 4v4"/>
+        </svg>
+      </div>
+      <h1>Auto Posto Icavel</h1>
+      <p>Controle de vendas, compras e estoque</p>
+    </div>
+
+    <div class="card login-card">
+      <form id="formLogin">
+        <div class="campo">
+          <label for="emailLogin">E-mail</label>
+          <input id="emailLogin" type="email" placeholder="seu@email.com" autocomplete="username" required>
+        </div>
+        <div class="campo">
+          <label for="senhaLogin">Senha</label>
+          <input id="senhaLogin" type="password" placeholder="Sua senha" autocomplete="current-password" required>
+        </div>
+        <p id="erroLogin" class="erro" hidden></p>
+        <button type="submit" class="btn" id="btnEntrar">Entrar</button>
+        <p class="dica-login">Não tem acesso? Peça ao administrador do sistema para criar seu usuário.</p>
+      </form>
+
+      <div id="carregando" hidden>
+        <p class="dica-login" style="text-align:center">Carregando os dados…</p>
+      </div>
+    </div>
+
+    <p class="rodape-versao"><span id="versaoLogin">V 0.1.0</span> · <span id="quemEntrou"></span></p>
+  </div>
+</div>
+
+<!-- ================= APP ================= -->
+<div id="telaApp" hidden>
+  <aside>
+    <div class="logo">
+      <div class="logo-icone">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round">
+          <path d="M4 20V9l4-5h8l4 5v11"/><path d="M9 20v-5h6v5"/>
+        </svg>
+      </div>
+      <div class="logo-txt"><strong>Auto Posto</strong><span>Icavel</span></div>
+    </div>
+    <nav id="menu"></nav>
+    <div class="pe-lateral">
+      <div class="usuario"><strong>Frank</strong><span>Administrador</span></div>
+      <button class="btn sec" style="width:100%;height:34px;font-size:12.5px" id="btnSair">Sair</button>
+    </div>
+  </aside>
+
+  <div class="conteudo">
+    <div class="topo-mobile">
+      <div class="logo">
+        <div class="logo-icone" style="width:28px;height:28px;border-radius:8px">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round">
+            <path d="M4 20V9l4-5h8l4 5v11"/><path d="M9 20v-5h6v5"/>
+          </svg>
+        </div>
+        <div class="logo-txt"><strong style="font-size:13px">Auto Posto Icavel</strong></div>
+      </div>
+      <button class="btn sec mini" id="btnSairMobile">Sair</button>
+    </div>
+    <nav id="menuMobile" style="display:none;background:#fff;border-bottom:1px solid var(--linha);padding:8px 12px;flex-direction:row;overflow-x:auto"></nav>
+
+    <main id="view"></main>
+    <div class="rodape">
+      <span>Auto Posto Icavel · dados salvos neste navegador</span>
+      <span id="versaoRodape">V 0.0.1</span>
+    </div>
+  </div>
+</div>
+
+<div class="flash" id="flash"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+"use strict";
+/* ============================================================
+   Auto Posto Icavel — aplicação local (sem servidor, sem nuvem)
+   Versão exibida em toda a interface. Sobe 1 no último dígito
+   a cada compilação entregue.
+   ============================================================ */
+/* ============================================================
+   SCP — Sistema de Controle de Postos
+   Camada de dados na nuvem (Supabase)
+   Versão: V 0.1.0
+   ============================================================ */
+
+var SUPABASE_URL = "https://gxlyzdwrawjpvypjdpqv.supabase.co";
+var SUPABASE_KEY = "sb_publishable_fzV0NizicCyT_Wf-5ZzWkw_XMXp9Zi7";
+
+var CLIENTE = null;
+var USUARIO = null;   // { id, email, nome, papel }
+var CARREGANDO = false;
+
+function nuvemOK(){ return typeof supabase !== "undefined" && supabase.createClient; }
+
+function iniciarCliente(){
+  if (!nuvemOK()) throw new Error("Não foi possível carregar a biblioteca do Supabase. Verifique a conexão com a internet.");
+  CLIENTE = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, storageKey: "scp_sessao_v1" }
+  });
+}
+
+/* ---------- sessão e perfil ---------- */
+function sessaoAtual(){ return CLIENTE.auth.getSession(); }
+function entrar(email, senha){ return CLIENTE.auth.signInWithPassword({ email: email, password: senha }); }
+function sairNuvem(){ return CLIENTE.auth.signOut(); }
+
+async function carregarPerfil(){
+  var r = await CLIENTE.from("perfis").select("nome,email,papel,ativo").single();
+  if (r.error) throw new Error("Seu usuário não tem perfil no sistema. Peça ao administrador para liberar o acesso.");
+  if (r.data.ativo === false) throw new Error("Seu acesso está desativado. Fale com o administrador.");
+  var u = await CLIENTE.auth.getUser();
+  USUARIO = {
+    id: u.data.user.id,
+    email: r.data.email || u.data.user.email,
+    nome: r.data.nome || u.data.user.email,
+    papel: r.data.papel
+  };
+  return USUARIO;
+}
+
+function ehAdmin(){ return USUARIO && USUARIO.papel === "admin"; }
+
+/* ---------- leitura ---------- */
+async function exigirSessao(){
+  if (!CLIENTE) throw new Error("Sem conexão com o banco.");
+  if (!USUARIO) throw new Error("Sessão expirada. Entre de novo.");
+}
+
+async function carregarTudo(){
+  exigirSessao();
+  CARREGANDO = true;
+  var db = { combustiveis:[], fornecedores:[], tanques:[], vendas:[], compras:[], historico:[], versoes:[], perfis:[] };
+
+  var res = await Promise.all([
+    CLIENTE.from("combustiveis").select("*").order("ordem"),
+    CLIENTE.from("fornecedores").select("*").order("nome"),
+    CLIENTE.from("tanques").select("*").order("nome"),
+    CLIENTE.from("vendas").select("*").order("data", { ascending:false }).limit(5000),
+    CLIENTE.from("compras").select("*").order("data", { ascending:false }).limit(5000),
+    CLIENTE.from("historico_diario").select("data,p1,p2").order("data"),
+    CLIENTE.from("versoes").select("*").order("criado_em", { ascending:false })
+  ]);
+
+  var nomes = ["combustiveis","fornecedores","tanques","vendas","compras","historico_diario","versoes"];
+  for (var i = 0; i < res.length; i++){
+    if (res[i].error) throw new Error("Erro ao ler " + nomes[i] + ": " + res[i].error.message);
+  }
+
+  db.combustiveis = res[0].data || [];
+  db.fornecedores = res[1].data || [];
+  db.tanques      = res[2].data || [];
+  db.vendas       = res[3].data || [];
+  db.compras      = res[4].data || [];
+  db.historico    = (res[5].data || []).map(function(h){
+    return { data: h.data, p1: Number(h.p1) || 0, p2: Number(h.p2) || 0 };
+  });
+  db.versoes      = res[6].data || [];
+
+  if (ehAdmin()){
+    var p = await CLIENTE.from("perfis").select("id,nome,email,papel,ativo").order("nome");
+    db.perfis = p.data || [];
+  }
+
+  CARREGANDO = false;
+  return db;
+}
+
+async function recarregar(){
+  DB = await carregarTudo();
+  return DB;
+}
+
+/* ---------- escrita: cada função devolve {ok, erro} ---------- */
+async function inserir(tabela, registro){
+  var r = await CLIENTE.from(tabela).insert(registro).select();
+  if (r.error) return { ok:false, erro: r.error.message };
+  return { ok:true, dados: r.data };
+}
+
+async function alterar(tabela, id, campos){
+  var r = await CLIENTE.from(tabela).update(campos).eq("id", id).select();
+  if (r.error) return { ok:false, erro: r.error.message };
+  return { ok:true, dados: r.data };
+}
+
+async function excluir(tabela, id){
+  var r = await CLIENTE.from(tabela).delete().eq("id", id);
+  if (r.error) return { ok:false, erro: r.error.message };
+  return { ok:true };
+}
+
+/* ---------- usuários (só admin) ---------- */
+async function mudarPapel(id, papel){
+  return alterar("perfis", id, { papel: papel });
+}
+async function ativarDesativar(id, ativo){
+  return alterar("perfis", id, { ativo: ativo });
+}
+
+/* ---------- conversão entre o formato do app e o do banco ---------- */
+function vendaParaBanco(v){
+  return {
+    data: v.data,
+    posto: v.posto,
+    combustivel_id: v.combustivel_id || null,
+    litros: v.litros,
+    preco_litro: v.preco_litro,
+    valor_total: v.valor_total,
+    forma_pagamento: v.forma_pagamento || null
+  };
+}
+function compraParaBanco(c){
+  return {
+    data: c.data,
+    posto: c.posto,
+    fornecedor_id: c.fornecedor_id || null,
+    combustivel_id: c.combustivel_id || null,
+    litros: c.litros,
+    preco_litro: c.preco_litro,
+    valor_total: c.valor_total,
+    nota_fiscal: c.nota_fiscal || null
+  };
+}
+
+var VERSAO = "V 0.1.0";
+var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
+var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
+var POSTOS = ["Posto 1","Posto 2"];
+var CATEGORIAS = ["Gasolina","Etanol","Diesel","GNV","Arla","Outro"];
+var PAGAMENTOS = ["Dinheiro","PIX","Cartão de débito","Cartão de crédito","Frota / Crediário","Outro"];
+
+/* histórico extraído da planilha: AAAAMMDD;litrosPosto1;litrosPosto2 */
+var HIST_RAW = "20230901;2088.22;1839.79|20230902;1517.20;2022.05|20230903;678.19;1409.57|20230904;1463.79;1770.45|20230905;1156.52;1632.35|20230906;1618.34;2057.27|20230907;909.75;1513.08|20230908;1761.43;1768.06|20230909;1183.09;1919.18|20230910;818.44;1367.86|20230911;1637.82;1529.09|20230912;1083.48;1662.30|20230913;1448.29;1638.34|20230914;1132.24;1507.45|20230915;1587.03;1494.63|20230916;1514.63;1824.98|20230917;764.67;1075.16|20230918;951.33;1413.71|20230919;1035.83;1255.89|20230920;1297.24;1564.16|20230921;1089.40;1811.70|20230922;1306.07;1649.44|20230923;1070.53;1724.95|20230924;859.26;929.00|20230925;868.71;1778.14|20230926;1251.20;1481.17|20230927;1158.88;1505.19|20230928;1051.07;1910.46|20230929;1630.37;1890.42|20230930;1323.10;1887.90|20231001;689.67;1164.68|20231002;814.33;1444.86|20231003;1486.40;1612.37|20231004;1200.76;1377.70|20231005;1476.50;1582.59|20231006;1921.15;1960.19|20231007;1344.52;1638.79|20231008;781.06;1151.27|20231009;1225.75;1442.60|20231010;1631.86;1536.62|20231011;1127.74;2018.17|20231012;878.89;1219.65|20231013;1315.89;1688.79|20231014;1352.79;1637.43|20231015;1006.93;1159.54|20231016;1280.59;1639.86|20231017;1143.23;1735.19|20231018;2085.93;1678.74|20231019;1089.54;1748.15|20231020;2095.96;1812.42|20231021;1709.75;1701.12|20231022;1176.91;910.57|20231023;1039.87;1759.37|20231024;1582.97;1348.08|20231025;1547.40;1329.19|20231026;1840.01;1540.23|20231027;2017.87;2300.45|20231028;1219.66;1200.48|20231029;710.34;1181.00|20231030;1097.00;1954.00|20231031;1856.00;1917.00|20231101;1383.44;2320.00|20231102;848.00;1716.87|20231103;1408.96;1472.20|20231104;2161.65;1762.76|20231105;720.20;1096.38|20231106;1695.02;1736.58|20231107;1158.44;1869.98|20231108;1406.27;1777.92|20231109;2076.67;1577.66|20231110;1516.56;1600.37|20231111;1473.45;1820.84|20231112;969.96;925.69|20231113;1371.69;1743.59|20231114;1980.89;1823.48|20231115;1300.53;1123.62|20231116;1729.08;1656.84|20231117;2928.93;1467.85|20231118;1343.78;1652.41|20231119;777.16;1071.85|20231120;1390.48;1889.63|20231121;1256.92;1371.56|20231122;1609.93;1553.09|20231123;2752.75;1807.40|20231124;2529.29;1673.04|20231125;2295.46;1563.21|20231126;698.62;900.65|20231127;1550.38;1584.55|20231128;2737.65;1483.14|20231129;2393.99;1582.92|20231130;1310.26;1784.60|20231201;1305.23;1618.47|20231202;2266.15;1682.16|20231203;947.27;1089.16|20231204;1239.37;1598.41|20231205;1206.19;1491.80|20231206;1886.67;1526.72|20231207;1811.15;1892.57|20231208;1584.87;1783.74|20231209;1780.58;1906.40|20231210;629.46;1067.68|20231211;887.54;1520.81|20231212;1473.55;1775.70|20231213;909.12;1462.05|20231214;1161.79;1547.88|20231215;1245.00;1974.24|20231216;751.85;1969.75|20231217;404.87;1296.88|20231218;615.15;1808.18|20231219;1555.53;1873.71|20231220;1747.54;1999.71|20231221;802.68;1759.42|20231222;742.86;2356.24|20231223;2011.31;2420.46|20231224;755.92;1753.74|20231225;733.13;936.23|20231226;1323.95;1739.62|20231227;1824.65;1673.47|20231228;1132.57;1836.25|20231229;1299.54;2099.97|20231230;1155.58;2343.23|20231231;907.66;1789.05|20240101;418.07;829.06|20240102;1624.50;2096.27|20240103;1101.65;1881.61|20240104;769.26;1639.33|20240105;881.52;2025.00|20240106;1601.78;1705.03|20240107;613.46;1264.48|20240108;942.79;1699.79|20240109;1049.86;1675.68|20240110;654.59;1785.89|20240111;1202.02;1678.68|20240112;1158.00;1678.50|20240113;458.40;2059.19|20240114;272.14;1391.97|20240115;1649.30;1660.41|20240116;1344.17;1491.64|20240117;817.65;1447.73|20240118;802.07;1816.01|20240119;962.43;1651.47|20240120;905.21;1652.32|20240121;486.21;1044.42|20240122;1382.94;1642.86|20240123;789.24;1741.01|20240124;644.30;1839.18|20240125;1720.16;964.66|20240126;877.56;1963.06|20240127;1056.05;1662.17|20240128;600.25;957.79|20240129;893.71;1719.53|20240130;970.26;1686.16|20240131;1711.19;1972.34|20240201;1559.64;2012.72|20240202;915.63;1778.53|20240203;1075.06;1548.82|20240204;505.86;1025.35|20240205;1931.87;1660.65|20240206;449.26;2107.20|20240207;895.39;1610.91|20240208;622.01;1550.03|20240209;1533.32;1842.71|20240210;819.94;1639.64|20240211;330.75;1195.75|20240212;325.40;863.45|20240213;425.45;487.11|20240214;782.54;1263.09|20240215;1938.71;1591.30|20240216;1208.61;2134.64|20240217;738.40;2173.93|20240218;1547.01;1059.48|20240219;860.52;1891.06|20240220;1087.85;1635.87|20240221;1119.94;1618.63|20240222;1456.68;1809.97|20240223;1356.77;1995.49|20240224;847.44;2014.35|20240225;730.93;1115.49|20240226;1160.86;1689.40|20240227;1233.45;1863.18|20240228;1626.23;1749.03|20240229;1283.43;1821.34|20240301;2080.35;2317.63|20240302;1229.68;1823.57|20240303;675.98;1335.86|20240304;1472.66;1712.20|20240305;1959.48;1685.65|20240306;1307.45;1614.58|20240307;1581.79;2095.74|20240308;1730.47;2010.86|20240309;278.36;1836.17|20240310;463.36;1188.91|20240311;1005.00;1589.09|20240312;528.90;1906.39|20240313;1323.40;1922.13|20240314;666.17;1858.69|20240315;1080.87;1991.14|20240316;743.76;1966.93|20240317;388.97;1235.13|20240318;412.36;2158.23|20240319;845.29;1382.87|20240320;1732.68;1925.94|20240321;230.42;2156.65|20240322;721.23;2066.91|20240323;575.90;2667.61|20240324;594.14;1135.38|20240325;639.05;1040.31|20240326;645.52;2351.07|20240327;1125.73;2154.30|20240328;998.95;2760.19|20240329;621.65;1362.26|20240330;617.17;1897.92|20240331;806.58;1594.11|20240401;450.65;2374.57|20240402;758.54;2207.44|20240403;790.98;2306.10|20240404;1068.28;1827.92|20240405;886.93;2226.09|20240406;707.33;2276.00|20240407;480.42;1482.86|20240408;921.19;2291.37|20240409;1572.29;2116.26|20240410;629.66;1885.02|20240411;742.67;2480.14|20240412;1003.63;2237.23|20240413;801.59;1909.19|20240414;362.30;992.52|20240415;754.99;2700.00|20240416;815.84;1948.41|20240417;792.36;1846.93|20240418;808.21;1521.13|20240419;1169.51;1859.16|20240420;1290.38;1828.29|20240421;552.30;1213.02|20240422;870.20;1973.70|20240423;1460.78;1877.88|20240424;1329.65;1661.01|20240425;747.29;1961.64|20240426;1604.56;2269.00|20240427;1084.32;1884.11|20240428;938.82;1162.55|20240429;976.60;2291.10|20240430;1245.09;2367.17|20240501;1040.99;1232.34|20240502;1795.15;2133.02|20240503;1639.52;2425.70|20240504;1858.08;2272.97|20240505;750.60;1232.26|20240506;1038.87;1960.59|20240507;1918.34;1932.02|20240508;1299.90;2110.15|20240509;1019.97;2348.34|20240510;1468.17;2405.37|20240511;1188.67;2109.59|20240512;923.56;1264.63|20240513;1479.63;1791.09|20240514;1483.37;1523.78|20240515;1792.20;1638.64|20240516;1363.01;1843.48|20240517;1785.95;2283.59|20240518;1533.94;2215.46|20240519;1110.15;966.19|20240520;1245.99;1768.80|20240521;1995.65;1584.23|20240522;1303.25;1479.28|20240523;1664.12;1860.97|20240524;1601.50;2251.15|20240525;1370.45;1923.00|20240526;1340.45;985.50|20240527;1204.72;1797.93|20240528;1236.00;1732.27|20240529;1244.47;1588.84|20240530;1186.57;1047.24|20240531;2351.55;1047.24|20240601;1275.98;1656.43|20240602;1110.93;1111.60|20240603;1045.68;1965.85|20240604;1650.77;1703.74|20240605;1573.39;1762.81|20240606;1727.04;1719.72|20240607;2068.09;1870.32|20240608;3188.80;1810.37|20240609;839.35;1221.78|20240610;1161.21;1754.55|20240611;1621.32;1389.37|20240612;1570.41;1853.06|20240613;2114.94;1643.61|20240614;1776.65;2119.80|20240615;1503.10;1773.51|20240616;822.65;1129.83|20240617;1347.29;1669.51|20240618;1162.92;1731.88|20240619;2355.52;1515.02|20240620;1688.18;1521.49|20240621;2502.25;1832.68|20240622;1621.17;1643.90|20240623;1003.17;1068.12|20240624;1090.40;1347.55|20240625;1984.43;1529.74|20240626;1535.66;1369.63|20240627;1822.60;1434.60|20240628;1572.59;2048.14|20240629;1667.24;2032.93|20240630;867.08;1088.26|20240701;1354.78;1845.33|20240702;1705.44;1563.20|20240703;2225.81;1950.33|20240704;1743.90;1781.19|20240705;1652.05;1929.31|20240706;1522.20;1936.68|20240707;986.40;1157.22|20240708;1089.08;1313.55|20240709;1575.02;1451.65|20240710;1770.63;1501.32|20240711;1728.39;1702.35|20240712;2075.60;1556.12|20240713;1431.65;1852.99|20240714;1301.65;885.07|20240715;1507.57;1701.62|20240716;1487.06;1372.38|20240717;1614.08;1735.05|20240718;1175.39;1931.64|20240719;970.28;1609.73|20240720;1286.77;1693.85|20240721;1194.55;1081.06|20240722;2867.10;1479.56|20240723;72.65;1556.74|20240724;2121.47;1124.84|20240725;2035.33;1829.38|20240726;1578.82;1490.52|20240727;1516.65;1681.06|20240728;870.07;1123.90|20240729;1751.11;1571.75|20240730;2407.63;1307.18|20240731;1406.35;1570.52|20240801;1801.83;2069.88|20240802;2108.05;2030.46|20240803;1577.42;2057.86|20240804;848.95;915.70|20240805;1223.92;1660.87|20240806;1992.17;1801.84|20240807;1049.77;1371.47|20240808;1634.08;1750.70|20240809;1613.24;1702.20|20240810;1496.52;1904.29|20240811;854.49;1211.95|20240812;1642.55;1683.92|20240813;1420.68;1748.48|20240814;1650.73;1473.62|20240815;1577.43;1696.37|20240816;1909.32;2012.78|20240817;1484.53;1732.42|20240818;786.79;940.11|20240819;1580.63;1536.59|20240820;1778.31;1496.99|20240821;1629.07;1564.36|20240822;1564.47;1503.70|20240823;1847.78;1642.18|20240824;1673.48;1653.47|20240825;882.79;1221.11|20240826;1449.19;1628.01|20240827;1584.61;1518.43|20240828;2036.54;1513.49|20240829;1397.61;1823.04|20240830;1686.26;1863.18|20240831;1973.62;1714.68|20240901;763.31;1215.53|20240902;1414.22;1692.10|20240903;2048.48;1550.10|20240904;1641.31;2023.50|20240905;2199.09;1779.64|20240906;2341.03;1871.97|20240907;2409.14;1355.59|20240908;1231.78;1365.26|20240909;1891.46;1715.94|20240910;1418.90;1334.35|20240911;2026.79;1561.14|20240912;1729.54;1484.44|20240913;1781.15;2001.09|20240914;1727.68;2027.14|20240915;1026.90;1193.12|20240916;1350.49;1421.54|20240917;1485.40;1936.94|20240918;1326.98;1680.12|20240919;2047.62;1560.77|20240920;1562.65;2416.03|20240921;1675.30;1695.03|20240922;1211.16;1263.29|20240923;1221.16;1566.70|20240924;1272.27;1582.20|20240925;1982.02;1637.46|20240926;1730.78;1730.78|20240927;1664.32;1858.77|20240928;1558.85;1600.17|20240929;760.36;1116.02|20240930;1656.33;1677.38|20241001;2112.30;1880.67|20241002;2113.37;1599.23|20241003;2287.80;2010.29|20241004;2737.82;2366.54|20241005;1738.78;2012.68|20241006;1289.67;1692.85|20241007;1789.09;1887.15|20241008;1916.68;1680.81|20241009;1477.00;1448.79|20241010;1559.27;1423.67|20241011;2406.90;2152.67|20241012;1379.40;1572.91|20241013;993.92;1004.06|20241014;1542.04;1672.09|20241015;1461.87;1489.66|20241016;1967.32;1459.18|20241017;1366.01;1467.15|20241018;1665.09;1843.31|20241019;1453.67;1701.13|20241020;914.46;873.13|20241021;1304.80;1445.24|20241022;1427.05;1644.60|20241023;1783.04;1436.87|20241024;1701.98;1385.18|20241025;2249.29;2052.00|20241026;1439.02;1539.76|20241027;849.92;884.82|20241028;1082.27;836.36|20241029;1606.33;1707.37|20241030;1558.03;1449.06|20241031;1883.00;1938.57|20241101;2347.36;2077.94|20241102;1114.25;1284.40|20241103;914.08;1268.38|20241104;1766.65;1588.40|20241105;1772.22;1361.45|20241106;1592.97;1779.24|20241107;1543.35;1730.65|20241108;1944.63;1559.74|20241109;1576.76;1457.54|20241110;1016.68;1002.51|20241111;1475.31;1561.87|20241112;1806.24;1514.35|20241113;1653.57;1465.03|20241114;1896.16;2124.79|20241115;1174.34;1211.92|20241116;1622.02;1703.30|20241117;1142.00;1027.07|20241118;1903.66;1578.99|20241119;1887.90;1630.15|20241120;1617.84;1067.11|20241121;1766.28;1714.05|20241122;2131.52;2143.69|20241123;1651.18;1859.64|20241124;1024.30;972.80|20241125;1344.15;1565.75|20241126;1380.97;1338.86|20241127;1504.85;1560.17|20241128;1943.04;1688.69|20241129;1885.16;1624.69|20241130;1364.14;1580.23|20241201;967.54;1276.58|20241202;1468.10;1625.53|20241203;1501.26;1600.82|20241204;1488.85;1624.16|20241205;1681.39;1888.97|20241206;1978.15;1791.29|20241207;1342.07;1667.19|20241208;1224.10;1018.09|20241209;1280.43;1600.75|20241210;1344.17;1565.33|20241211;1824.21;1820.26|20241212;1555.40;1594.16|20241213;1667.62;1573.84|20241214;1512.85;2059.04|20241215;1127.94;1257.00|20241216;1164.18;1614.49|20241217;1700.26;1690.15|20241218;1178.47;1496.76|20241219;2089.66;1815.82|20241220;2013.27;1952.86|20241221;1357.42;1643.89|20241222;1207.31;1204.01|20241223;1762.42;1806.07|20241224;1800.33;2183.56|20241225;628.74;959.96|20241226;1767.84;1719.78|20241227;2073.75;2015.18|20241228;1675.24;1636.96|20241229;941.80;766.61|20241230;1636.64;1768.25|20241231;1900.83;1995.21|20250101;669.16;997.36|20250102;1982.91;2052.89|20250103;1432.66;2027.23|20250104;1371.87;1648.29|20250105;1218.84;1054.22|20250106;1676.43;1607.36|20250107;1674.58;1604.67|20250108;1597.21;1582.68|20250109;1680.67;1657.26|20250110;1830.74;1545.44|20250111;1131.04;1119.47|20250112;771.96;805.48|20250113;985.89;1056.37|20250114;1435.16;1123.12|20250115;1326.86;1359.53|20250116;1262.40;1444.45|20250117;1571.83;1424.13|20250118;1113.41;1205.89|20250119;691.04;743.61|20250120;1071.17;1421.14|20250121;1415.27;1602.82|20250122;1106.39;1550.35|20250123;1254.14;1374.19|20250124;1415.08;1388.84|20250125;1088.11;1294.46|20250126;678.37;1088.11|20250127;1070.90;1394.38|20250128;1329.27;1422.79|20250129;1459.89;1135.78|20250130;1740.07;1549.56|20250131;2128.69;2687.77|20250201;1630.54;1820.34|20250202;783.60;1241.20|20250203;1753.26;1442.72|20250204;1318.10;1593.95|20250205;1139.00;1783.76|20250206;1514.97;1354.52|20250207;1804.43;1720.17|20250208;1570.63;1754.07|20250209;725.59;810.41|20250210;1184.59;1450.82|20250211;1724.02;1746.92|20250212;1041.93;1590.95|20250213;1844.69;1154.32|20250214;1868.80;1614.95|20250215;1310.46;1792.92|20250216;964.35;858.93|20250217;1314.74;1808.75|20250218;1635.36;1398.28|20250219;1544.05;1520.17|20250220;2046.54;1567.79|20250221;1954.47;1576.51|20250222;1066.34;1498.79|20250223;585.79;937.86|20250224;1274.53;1663.61|20250225;1249.31;1473.83|20250226;1574.80;1396.78|20250227;1616.92;1730.53|20250228;2021.34;1938.76|20250301;1451.23;1920.87|20250302;833.73;956.04|20250303;999.41;1295.08|20250304;694.47;711.40|20250305;1513.02;1533.99|20250306;1267.11;1657.82|20250307;1421.04;1475.87|20250308;1417.60;1384.07|20250309;902.04;1021.81|20250310;1680.25;1588.66|20250311;1236.19;1293.66|20250312;1002.25;1461.25|20250313;1597.02;1326.58|20250314;2100.73;1985.26|20250315;1504.64;1637.74|20250316;789.65;920.25|20250317;1022.88;1188.20|20250318;1183.28;1473.08|20250319;1216.48;1045.46|20250320;1272.80;1787.89|20250321;1654.11;1514.40|20250322;1167.32;1334.78|20250323;846.79;893.29|20250324;1123.67;1459.57|20250325;1045.54;1008.61|20250326;1337.73;1201.79|20250327;1155.36;1256.60|20250328;1635.01;1463.58|20250329;1201.04;1796.61|20250330;751.13;812.72|20250331;1241.56;1616.67|20250401;1375.09;1426.77|20250402;1016.42;1531.88|20250403;1118.50;1578.61|20250404;1534.18;1544.60|20250405;1213.94;1455.88|20250406;1092.47;899.36|20250407;1108.67;1320.03|20250408;1220.22;1350.18|20250409;1080.97;1345.03|20250410;1542.34;1240.27|20250411;1472.97;1290.93|20250412;1338.52;1288.47|20250413;949.72;591.60|20250414;1192.35;1386.88|20250415;1377.10;1806.72|20250416;1944.03;1710.38|20250417;2428.34;2234.46|20250418;1129.88;1059.18|20250419;1465.59;1255.08|20250420;987.36;976.89|20250421;1484.22;1482.22|20250422;1104.54;1545.69|20250423;1366.43;1472.19|20250424;2083.35;1344.67|20250425;1421.25;1570.48|20250426;1694.85;1457.81|20250427;754.59;39.87|20250428;1519.88;1486.53|20250429;1171.85;1429.10|20250430;1762.84;1524.89|20250501;1180.02;1258.30|20250502;1800.97;1900.19|20250503;1444.16;1641.66|20250504;1276.50;1032.88|20250505;1839.83;1757.72|20250506;1509.36;1548.47|20250507;1916.55;1414.28|20250508;1867.81;1518.76|20250509;1710.90;1829.76|20250510;1497.21;1920.01|20250511;754.40;1074.99|20250512;1427.21;1163.23|20250513;1478.76;1591.69|20250514;1364.24;1406.48|20250515;1683.25;1366.19|20250516;1539.00;1243.82|20250517;1262.87;1761.70|20250518;1078.18;988.26|20250519;1113.25;1482.11|20250520;1719.26;1340.23|20250521;1351.93;1504.12|20250522;1712.49;1634.58|20250523;1500.78;1587.73|20250524;1418.91;1592.67|20250525;608.04;1038.00|20250526;923.05;1505.91|20250527;1511.35;1461.63|20250528;1568.79;1386.77|20250529;1375.86;1548.92|20250530;1507.12;1765.60|20250531;1259.69;1518.66|20250601;938.26;949.21|20250602;1540.60;1774.34|20250603;1046.69;1175.98|20250604;1407.99;1367.76|20250605;1247.85;1539.68|20250606;1170.32;1970.15|20250607;1442.50;1952.54|20250608;1082.56;885.72|20250609;1350.71;1418.25|20250610;1947.08;1399.51|20250611;1630.29;1403.03|20250612;1682.00;1916.85|20250613;2176.85;1792.69|20250614;1882.27;1590.89|20250615;1248.86;1084.50|20250616;2246.63;1512.34|20250617;1956.42;1211.49|20250618;1724.80;1320.56|20250619;1336.21;1079.91|20250620;2084.51;1849.39|20250621;2045.95;1580.33|20250622;1757.09;789.81|20250623;1903.50;1335.91|20250624;2512.19;1573.59|20250625;1987.63;1285.37|20250626;1504.93;1614.62|20250627;1935.53;1565.00|20250628;1958.94;1550.98|20250629;1048.45;8224.24|20250630;1713.98;1358.52|20250701;1856.41;1664.60|20250702;1350.62;1263.32|20250703;1517.69;1410.00|20250704;1688.47;1483.56|20250705;1579.12;1574.17|20250706;1553.32;1152.50|20250707;1570.19;1275.33|20250708;1515.51;1262.56|20250709;1593.63;1234.65|20250710;2524.34;1871.97|20250711;1956.59;1319.98|20250712;1943.60;1558.52|20250713;1181.46;819.43|20250714;1731.48;1240.84|20250715;1850.45;1675.99|20250716;2239.08;1045.40|20250717;1904.54;1461.52|20250718;1995.79;1415.08|20250719;2258.19;1300.53|20250720;2029.47;1020.17|20250721;2070.96;1362.71|20250722;1903.72;1567.14|20250723;2443.92;1610.68|20250724;1704.15;1440.76|20250725;2018.33;1279.67|20250726;2667.98;1258.23|20250727;1507.48;990.33|20250728;2032.90;1664.99|20250729;7742.49;1512.68|20250730;1719.02;1326.49|20250731;1341.49;1427.34|20250801;222.99;1500.77|20250802;2054.21;1435.67|20250803;1445.04;1111.65|20250804;1477.34;1314.09|20250805;2219.07;1701.75|20250806;2260.42;1266.71|20250807;2688.49;1653.28|20250808;2560.43;1697.18|20250809;2819.61;1410.01|20250810;1794.49;1126.65|20250811;1902.46;1213.07|20250812;2178.56;1284.70|20250813;2041.91;1412.75|20250814;2300.38;1339.79|20250815;2614.48;1674.96|20250816;3226.92;1468.62|20250817;1805.95;1188.31|20250818;2369.53;1468.11|20250819;2352.26;1455.83|20250820;2466.72;1513.30|20250821;2483.43;1351.77|20250822;2781.78;1776.84|20250823;2675.09;1521.46|20250824;1934.58;907.19|20250825;2133.38;1541.47|20250826;2352.05;1608.57|20250827;2166.10;1562.27|20250828;2227.00;1518.13|20250829;3037.20;1744.59|20250830;2848.54;1718.96|20250831;1519.36;1025.89|20250901;2027.95;1412.56|20250902;3220.23;1523.92|20250903;2533.55;1584.06|20250904;2457.75;1448.01|20250905;3251.15;1920.79|20250906;2788.55;1584.86|20250907;1734.29;980.55|20250908;2233.43;1532.10|20250909;2391.46;1066.41|20250910;2119.06;1702.58|20250911;2673.82;1518.24|20250912;2557.22;1773.72|20250913;2292.32;1775.17|20250914;1418.04;973.25|20250915;2374.94;1398.75|20250916;2340.65;1377.99|20250917;2228.05;1605.51|20250918;2003.31;1438.57|20250919;2681.95;1672.98|20250920;2663.43;1562.09|20250921;1691.02;898.22|20250922;2330.94;1466.86|20250923;1530.21;1613.87|20250924;2481.95;1550.06|20250925;2454.24;1685.12|20250926;2765.41;1773.31|20250927;2727.13;1395.49|20250928;1457.88;837.95|20250929;2147.97;1423.48|20250930;2670.36;1308.04|20251001;2600.09;1600.48|20251002;3206.28;1721.68|20251003;2895.26;2118.99|20251004;3107.44;1692.37|20251005;1991.77;982.11|20251006;2584.52;1341.76|20251007;2792.74;1525.61|20251008;2287.40;1735.14|20251009;2916.92;1507.73|20251010;2912.08;1727.52|20251011;2973.44;1554.45|20251012;1785.33;1051.78|20251013;2378.18;2002.86|20251014;2633.66;1619.94|20251015;2489.56;1397.78|20251016;1755.87;1360.94|20251017;3484.35;1708.48|20251018;2802.97;1663.20|20251019;2102.75;988.97|20251020;1754.15;1731.64|20251021;1989.51;1463.32|20251022;2874.60;1519.93|20251023;2668.58;1471.32|20251024;3392.67;1916.52|20251025;2672.73;1849.15|20251026;1888.65;1048.78|20251027;1580.06;1067.77|20251028;3290.70;1254.98|20251029;2420.31;1512.44|20251030;2506.04;1575.42|20251031;2721.61;1817.71|20251101;3320.05;1666.19|20251102;1417.29;1398.92|20251103;2854.40;1652.57|20251104;2404.52;1779.21|20251105;2101.31;1352.72|20251106;2349.84;1677.61|20251107;2893.35;1625.54|20251108;2482.28;1669.36|20251109;1289.81;1094.69|20251110;2275.02;1731.88|20251111;1642.28;1570.51|20251112;2214.02;1052.35|20251113;2470.14;1791.08|20251114;2720.18;1932.02|20251115;1553.89;2022.20|20251116;906.74;1679.09|20251117;2254.48;1563.41|20251118;1434.29;1315.99|20251119;2871.93;1729.09|20251120;1628.63;1047.39|20251121;2228.65;1556.65|20251122;2945.83;1534.00|20251123;1759.10;915.38|20251124;2891.24;1695.20|20251125;2798.99;1389.67|20251126;2652.59;1539.77|20251127;2689.22;1647.67|20251128;2977.40;1903.43|20251129;3092.23;1759.23|20251130;2094.39;763.58|20251201;3013.16;2143.24|20251202;3008.10;1647.00|20251203;3783.66;1328.40|20251204;2632.63;1528.66|20251205;3018.28;2052.81|20251206;3243.52;1960.16|20251207;2345.30;925.50|20251208;2763.41;1791.62|20251209;2796.40;1356.27|20251210;2868.98;1499.68|20251211;2658.71;1381.91|20251212;3357.37;1907.49|20251213;3500.34;1512.70|20251214;2107.49;1071.75|20251215;2540.78;1516.18|20251216;2561.04;1391.47|20251217;2718.40;1693.34|20251218;3694.68;1375.94|20251219;2747.42;1578.49|20251220;3353.96;1746.39|20251221;4575.38;1091.91|20251222;1397.10;1795.80|20251223;3877.20;1792.61|20251224;4271.09;1955.30|20251225;1768.10;684.74|20251226;3506.03;1378.18|20251227;3544.71;1453.72|20251228;2489.33;1173.91|20251229;3011.26;1680.75|20251230;3151.63;1951.15|20251231;4315.40;1751.16|20260101;1450.42;728.40|20260102;3448.27;1879.40|20260103;3552.72;1448.54|20260104;2295.49;851.96|20260105;2359.40;1760.95|20260106;2449.59;1389.52|20260107;3664.86;1542.62|20260108;3286.13;1777.12|20260109;2865.43;1803.19|20260110;2950.51;2112.84|20260111;2229.37;1194.86|20260112;3214.13;1517.85|20260113;3022.93;1545.74|20260114;3854.47;1595.13|20260115;4213.93;1905.59|20260116;3469.25;1110.74|20260117;3334.05;1729.88|20260118;2148.07;1216.37|20260119;2234.70;1366.42|20260120;2674.27;1631.69|20260121;3280.13;1525.43|20260122;2915.86;1501.54|20260123;3213.96;1786.42|20260124;2968.09;1760.77|20260125;2196.96;931.74|20260126;2663.28;1605.64|20260127;2857.48;1361.45|20260128;3140.33;1389.63|20260129;3057.58;1471.84|20260130;3618.07;1912.47|20260131;3431.17;1744.26|20260201;2387.37;1329.89|20260202;3334.16;1741.72|20260203;3453.91;1993.93|20260204;2005.52;1677.61|20260205;3392.41;1831.84|20260206;2953.42;2144.85|20260207;4132.76;1794.94|20260208;2691.04;824.70|20260209;3058.53;1659.00|20260210;3080.38;1920.53|20260211;2776.45;1383.18|20260212;3345.47;1714.32|20260213;3284.94;1924.65|20260214;3976.49;2043.09|20260215;2426.86;1239.42|20260216;2223.69;1132.97|20260217;1783.48;828.13|20260218;2476.22;1643.74|20260219;2594.67;1916.59|20260220;3964.46;1832.70|20260221;3798.23;1589.83|20260222;2361.78;893.62|20260223;2721.22;1566.71|20260224;3222.76;1479.28|20260225;3949.83;1461.21|20260226;3450.61;1421.60|20260227;3682.01;2139.66|20260228;3801.45;1481.37|20260301;2798.24;1240.41|20260302;3649.46;1930.86|20260303;3768.45;2166.02|20260304;3479.98;1630.49|20260305;2065.36;911.80|20260306;5046.10;1867.07|20260307;5932.44;1539.92|20260308;3623.95;1016.82|20260309;1924.66;1742.81|20260310;1336.90;1988.08|20260311;1496.34;2018.45|20260312;3646.73;1741.18|20260313;5095.20;1920.01|20260314;5136.87;1855.76|20260315;3844.56;695.56|20260316;3462.10;1654.47|20260317;4478.85;1422.90|20260318;4306.83;2444.39|20260319;3976.98;1041.60|20260320;1983.11;1423.43|20260321;1989.98;1582.97|20260322;901.18;1148.61|20260323;2582.85;1662.00|20260324;5074.62;1718.01|20260325;3763.26;1155.57|20260326;3243.35;2136.02|20260327;6189.08;2030.21|20260328;4931.34;1754.87|20260329;3171.23;1153.81|20260330;3707.78;1945.95|20260331;4203.89;1840.79|20260401;3684.52;1997.25|20260402;5220.54;2323.57|20260403;2457.59;931.26|20260404;3525.70;1455.42|20260405;2768.34;1021.52|20260406;4008.20;1777.91|20260407;3120.92;1432.12|20260408;3098.97;1821.75|20260409;3332.53;1551.13|20260410;3581.48;1900.08|20260411;3342.40;1544.64|20260412;2399.78;1051.80|20260413;3338.18;1783.57|20260414;2975.91;1651.84|20260415;3430.51;1355.52|20260416;3791.26;1943.74|20260417;4194.06;1578.89|20260418;3477.64;1368.56|20260419;2774.87;965.46|20260420;3466.62;1683.63|20260421;2940.93;1073.81|20260422;3160.87;1605.73|20260423;3469.25;1604.54|20260424;3804.25;1466.35|20260425;3540.99;1955.19|20260426;2550.69;950.20|20260427;2877.75;1571.19|20260428;3420.79;1569.78|20260429;3885.35;1471.15|20260430;5007.03;2356.56|20260501;3535.06;1212.36|20260502;6203.71;1688.89|20260503;3819.24;1156.24|20260504;3850.09;1821.96|20260505;4623.17;1686.64|20260506;3439.76;1460.40|20260507;3360.83;1594.14|20260508;3718.52;1861.57|20260509;4828.18;1832.62|20260510;3266.48;997.94|20260511;3657.05;1611.26|20260512;3253.21;1670.00|20260513;3274.68;1715.87|20260514;3694.79;1430.21|20260515;4083.95;1841.83|20260516;4026.73;1936.27|20260517;3016.05;831.64|20260518;2746.03;1447.12|20260519;3127.26;1415.46|20260520;2844.34;1496.50|20260521;3846.19;1458.65|20260522;3999.68;1666.80|20260523;3840.89;1345.46|20260524;2617.95;824.85|20260525;3327.33;1669.43|20260526;3665.60;1289.39|20260527;3731.39;1368.09|20260528;3944.48;1539.15|20260529;4836.85;1546.31|20260530;4448.06;2062.44|20260531;3431.92;794.29|20260601;4387.38;1678.76|20260602;3553.60;1570.18|20260603;4150.13;1821.52|20260604;3261.04;1292.34|20260605;3925.79;1247.79|20260606;3938.61;1778.81|20260607;3089.79;1099.67|20260608;3848.02;1725.58|20260609;4324.78;1608.09|20260610;2744.20;1458.80|20260611;4810.05;1805.45|20260612;4610.97;1746.23|20260613;4118.45;1423.58|20260614;3201.28;717.70|20260615;3741.71;1336.83|20260616;3889.11;1171.79|20260617;3383.76;2047.68|20260618;4890.78;1646.32|20260619;1695.85;1885.68|20260620;1692.58;1772.84|20260621;1145.37;959.22|20260622;4223.95;1644.77|20260623;4448.64;1660.68|20260624;4601.19;1362.68|20260625;4622.24;1758.29|20260626;5244.18;2119.25|20260627;4994.30;1638.21|20260628;3644.93;1059.42|20260629;4328.48;933.92|20260630;4044.70;1944.33|20260701;4985.64;1458.41|20260702;4952.12;1720.20|20260703;5337.82;1545.63|20260704;5391.17;1564.64|20260705;3386.74;883.45|20260706;4195.81;1512.99|20260707;4269.46;1507.41|20260708;4083.73;1650.88|20260709;4453.46;1661.23|20260710;5044.95;1595.57|20260711;4401.81;1746.72|20260712;3587.35;1034.71|20260713;4340.52;1512.60|20260714;3966.01;1167.25|20260715;4444.72;1588.03|20260716;5014.35;1522.56|20260717;4943.13;1576.76|20260718;4973.97;1513.40|20260719;2594.57;1043.14|20260720;4024.03;1392.72|20260721;4226.37;1394.52|20260722;4097.24;1493.47|20260723;4761.65;1632.45|20260724;4942.77;1559.16|20260725;5389.93;1386.50|20260726;3684.74;1184.69|20260727;4294.22;1351.50|20260728;3415.79;1398.24|20260729;4363.23;1492.56|20260730;5110.76;1527.68|20260731;4764.00;1787.16|20260801;6527.37;1860.40|20260802;1501.48;1326.91|20260803;5415.31;1265.91|20260804;4831.55;1807.15|20260805;4310.55;1663.60|20260806;4937.75;1861.33|20260807;6069.60;1866.85|20260808;5399.69;1941.29|20260809;4031.46;1266.97|20260810;3600.81;1912.58|20260811;3851.11;1774.44|20260812;3344.48;1703.50|20260813;3895.86;1759.08|20260814;5120.53;2084.31|20260815;4794.55;2095.11|20260816;3007.91;1270.99|20260817;3733.08;1618.40|20260818;3608.45;1774.65|20260819;3853.12;2107.06|20260820;4295.32;2132.52|20260821;4983.45;2591.01|20260822;4696.21;2480.06|20260823;3314.84;1586.87|20260824;3149.60;1745.90|20260825;3508.59;2298.09|20260826;3442.35;2526.95|20260827;4003.38;1808.24|20260828;4934.83;1483.98|20260829;5383.35;2432.24|20260830;3586.95;1183.13|20260831;3469.39;2485.39|20260901;3615.93;2795.55|20260902;4239.33;2338.99|20260903;4449.75;2111.69|20260904;5651.09;3023.64|20260905;4860.08;2627.24|20260906;3981.37;768.41|20260907;3157.17;1372.83|20260908;3322.10;2128.82|20260909;3359.54;2124.30|20260910;3614.64;2156.66|20260911;3470.43;2368.84|20260912;3849.17;2258.57|20260913;2680.96;1478.94|20260914;3031.70;1815.81|20260915;2802.45;1752.21|20260916;2974.33;1524.40|20260917;3244.18;1877.37|20260918;2942.28;2158.49|20260919;3617.53;2125.70|20260920;2533.82;1136.24|20260921;3003.98;1746.50|20260922;2568.94;2286.49|20260923;3287.74;4366.39|20260924;3660.98;2479.67|20260925;3883.42;2228.70|20260926;3772.73;2526.96|20260927;2303.51;1747.45|20260928;2523.45;1998.28|20260929;967.24;2504.63|20260930;3003.97;2320.43|20261001;3483.42;2332.79|20261002;4534.69;2850.94|20261003;4761.40;2883.18|20261004;3020.79;1565.26|20261005;2961.16;1957.73|20261006;3147.66;2522.62|20261007;3283.48;2172.57|20261008;2369.28;2658.52|20261009;4409.79;2702.14|20261010;4159.67;1966.36|20261011;2235.64;1634.86|20261012;2377.98;1667.66|20261013;3084.14;2098.94|20261014;2734.14;1885.40|20261015;2825.04;2352.16|20261016;3360.72;1943.55|20261017;3666.38;1981.35|20261018;2237.47;1304.02|20261019;2915.46;1991.29|20261020;2813.33;2270.06|20261021;3632.19;2355.60|20261022;3563.29;2676.14|20261023;3852.34;2699.05|20261024;4036.09;2966.23|20261025;3993.18;1943.76|20261026;3457.08;1979.93|20261027;2616.60;1415.75|20261028;3059.01;2123.61|20261029;4066.03;2807.58|20261030;4195.72;3321.35|20261031;4600.34;2982.18|20261101;2904.55;2021.03|20261102;3655.98;1616.61|20261103;3128.42;2713.08|20261104;2442.20;2716.33|20261105;4083.12;2577.06|20261106;3604.10;2686.61|20261107;4518.95;2554.25|20261108;2879.31;1485.10|20261109;3394.69;2260.24|20261110;3288.79;2310.55|20261111;3353.10;2555.37|20261112;3786.62;2677.50|20261113;4199.87;2390.43|20261114;3960.09;2876.36|20261115;2462.50;1410.71|20261116;3520.94;2480.89|20261117;3654.18;2649.77|20261118;4533.51;2380.36|20261119;3982.22;3448.89|20261120;3877.82;2152.65|20261121;4098.07;2309.27|20261122;2880.36;1614.74|20261123;3778.10;2133.77|20261124;1573.91;2824.18|20261125;3984.33;2687.88|20261126;3370.19;2847.28|20261127;4258.18;3579.35|20261128;4068.68;2873.96|20261129;3113.02;1650.41|20261130;3656.57;2245.20|20261201;3811.43;3466.87|20261202;2772.40;2370.28|20261203;3754.31;2987.45|20261204;1806.91;4601.38|20261205;3303.79;3511.85|20261206;2364.25;1691.22|20261207;2811.73;2250.32|20261208;2606.32;2658.68|20261209;2737.62;2815.53|20261210;3027.17;2560.43|20261211;3277.85;2724.62|20261212;3147.51;2585.61|20261213;2816.96;1716.30|20261214;2695.01;2022.58|20261215;3183.03;2164.26|20261216;3069.90;2390.14|20261217;3925.46;2559.03|20261218;4653.61;3980.20|20261219;4641.95;3078.19|20261220;4151.84;2258.24|20261221;3590.83;2659.57|20261222;4151.41;3428.33|20261223;4647.10;2968.81";
+
+/* ---------- utilidades ---------- */
+function uid(){ return Math.random().toString(36).slice(2,9) + Date.now().toString(36).slice(-4); }
+function esc(s){
+  if (s === null || s === undefined) return "";
+  return String(s).replace(/[&<>"']/g, function(c){
+    return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+  });
+}
+function n0(v){ return (Number(v)||0).toLocaleString("pt-BR",{minimumFractionDigits:0,maximumFractionDigits:0}); }
+function n1(v){ return (Number(v)||0).toLocaleString("pt-BR",{minimumFractionDigits:1,maximumFractionDigits:1}); }
+function n2(v){ return (Number(v)||0).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function brl(v){
+  return (Number(v)||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+}
+function lit(v){ return n0(v) + " L"; }
+function pct(v){ return n1(v) + "%"; }
+function toNum(v){
+  if (typeof v === "number") return v;
+  if (!v) return 0;
+  var s = String(v).trim().replace(/\s/g,"").replace(/\./g, function(m, off, all){
+    return all.indexOf(",") > -1 ? "" : m;
+  }).replace(",", ".");
+  var x = parseFloat(s);
+  return isNaN(x) ? 0 : x;
+}
+function dataBR(iso){
+  if (!iso) return "";
+  var p = String(iso).slice(0,10).split("-");
+  return p[2] + "/" + p[1] + "/" + p[0];
+}
+function mesCurto(ym){
+  return MESES[Number(ym.slice(5,7)) - 1] + "/" + ym.slice(2,4);
+}
+function hojeISO(){
+  var d = new Date();
+  return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+}
+function flash(msg){
+  var el = document.getElementById("flash");
+  el.textContent = msg;
+  el.classList.add("on");
+  clearTimeout(el._t);
+  el._t = setTimeout(function(){ el.classList.remove("on"); }, 2400);
+}
+
+/* ---------- dados em memória (vêm do Supabase) ---------- */
+var DB = null;
+
+/* ---------- gravação na nuvem com retorno visual ---------- */
+function gravar(tabela, registro, msgSucesso, botao, depois){
+  inserir(tabela, registro).then(function(r){
+    if (!r.ok){
+      alert("Não foi possível gravar no banco:\n\n" + r.erro);
+      if (botao) botao.disabled = false;
+      return;
+    }
+    flash(msgSucesso);
+    if (depois) depois();
+  }).catch(function(e){
+    alert("Falha de conexão ao gravar: " + e.message);
+    if (botao) botao.disabled = false;
+  });
+}
+
+function apagar(tabela, id, msgSucesso, depois){
+  excluir(tabela, id).then(function(r){
+    if (!r.ok){ alert("Não foi possível excluir:\n\n" + r.erro); return; }
+    flash(msgSucesso);
+    if (depois) depois();
+  }).catch(function(e){ alert("Falha de conexão: " + e.message); });
+}
+
+function parseHistorico(){
+  var out = [];
+  if (!HIST_RAW) return out;
+  HIST_RAW.split("|").forEach(function(trecho){
+    var p = trecho.split(";");
+    if (p.length < 3) return;
+    var d = p[0];
+    if (d.length !== 8) return;
+    out.push({
+      data: d.slice(0,4) + "-" + d.slice(4,6) + "-" + d.slice(6,8),
+      p1: Number(p[1]) || 0,
+      p2: Number(p[2]) || 0
+    });
+  });
+  return out.sort(function(a,b){ return a.data < b.data ? -1 : 1; });
+}
+
+function el(tag, attrs, texto){
+  var e = document.createElementNS(SVGNS, tag);
+  if (attrs) for (var k in attrs) e.setAttribute(k, attrs[k]);
+  if (texto !== undefined) e.textContent = texto;
+  return e;
+}
+function escala(min, max, a, b, v){
+  if (max === min) return (a + b) / 2;
+  return a + (v - min) / (max - min) * (b - a);
+}
+function fmtEixo(v){
+  if (Math.abs(v) >= 1000000) return n1(v / 1000000) + "M";
+  if (Math.abs(v) >= 1000) return n0(v / 1000) + "k";
+  return n0(v);
+}
+function novoGrafico(host, altura){
+  var W = 820, H = altura || 280;
+  var svg = el("svg", { "class":"chart", viewBox:"0 0 " + W + " " + H, preserveAspectRatio:"xMidYMid meet" });
+  host.appendChild(svg);
+  return { svg: svg, W: W, H: H };
+}
+function eixosY(g, min, max, pad, fmt){
+  var passos = 4;
+  for (var i = 0; i <= passos; i++){
+    var v = min + (max - min) * i / passos;
+    var y = escala(min, max, g.H - pad.b, pad.t, v);
+    g.svg.appendChild(el("line", { x1:pad.l, y1:y, x2:g.W - pad.r, y2:y, stroke:"#eef2f6", "stroke-width":1 }));
+    g.svg.appendChild(el("text", { x:pad.l - 8, y:y + 3.5, "text-anchor":"end", "font-size":10, fill:"#94a3b8" }, (fmt || fmtEixo)(v)));
+  }
+}
+function eixosX(g, labels, pad){
+  var n = labels.length;
+  var salto = n > 12 ? Math.ceil(n / 10) : 1;
+  labels.forEach(function(lb, i){
+    if (i % salto !== 0 && i !== n - 1) return;
+    var x = n === 1 ? (pad.l + g.W - pad.r) / 2 : escala(0, n - 1, pad.l, g.W - pad.r, i);
+    g.svg.appendChild(el("text", { x:x, y:g.H - pad.b + 16, "text-anchor":"middle", "font-size":10, fill:"#94a3b8" }, lb));
+  });
+}
+
+function graficoArea(host, labels, valores, cor, fmt){
+  host.innerHTML = "";
+  if (!labels.length){ host.innerHTML = '<div class="vazio">Sem dados</div>'; return; }
+  var g = novoGrafico(host, 280);
+  var pad = { l:52, r:14, t:14, b:34 };
+  var max = Math.max.apply(null, valores.concat([0])) || 1;
+  var min = 0;
+  eixosY(g, min, max, pad, fmt);
+  eixosX(g, labels, pad);
+
+  var pts = valores.map(function(v, i){
+    var n = valores.length;
+    var x = n === 1 ? (pad.l + g.W - pad.r) / 2 : escala(0, n - 1, pad.l, g.W - pad.r, i);
+    return [x, escala(min, max, g.H - pad.b, pad.t, v)];
+  });
+  var defs = el("defs");
+  var lg = el("linearGradient", { id:"garea", x1:"0", y1:"0", x2:"0", y2:"1" });
+  lg.appendChild(el("stop", { offset:"0%", "stop-color":cor, "stop-opacity":"0.26" }));
+  lg.appendChild(el("stop", { offset:"100%", "stop-color":cor, "stop-opacity":"0.02" }));
+  defs.appendChild(lg);
+  g.svg.appendChild(defs);
+
+  var linha = pts.map(function(p, i){ return (i ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1); }).join(" ");
+  g.svg.appendChild(el("path", {
+    d: linha + " L" + pts[pts.length-1][0].toFixed(1) + "," + (g.H - pad.b) + " L" + pts[0][0].toFixed(1) + "," + (g.H - pad.b) + " Z",
+    fill:"url(#garea)", stroke:"none"
+  }));
+  g.svg.appendChild(el("path", { d:linha, fill:"none", stroke:cor, "stroke-width":2.2, "stroke-linejoin":"round", "stroke-linecap":"round" }));
+
+  pts.forEach(function(p, i){
+    var c = el("circle", { cx:p[0], cy:p[1], r:3, fill:"#fff", stroke:cor, "stroke-width":2 });
+    c.appendChild(el("title"));
+    c.querySelector("title").textContent = labels[i] + ": " + (fmt || fmtEixo)(valores[i]);
+    g.svg.appendChild(c);
+  });
+}
+
+function graficoLinhas(host, labels, series, fmt){
+  host.innerHTML = "";
+  if (!labels.length){ host.innerHTML = '<div class="vazio">Sem dados</div>'; return; }
+  var g = novoGrafico(host, 280);
+  var pad = { l:52, r:14, t:14, b:34 };
+  var todos = [];
+  series.forEach(function(s){ todos = todos.concat(s.valores); });
+  var max = Math.max.apply(null, todos.concat([0])) || 1;
+  eixosY(g, 0, max, pad, fmt);
+  eixosX(g, labels, pad);
+  series.forEach(function(s){
+    var pts = s.valores.map(function(v, i){
+      var n = s.valores.length;
+      var x = n === 1 ? (pad.l + g.W - pad.r) / 2 : escala(0, n - 1, pad.l, g.W - pad.r, i);
+      return [x, escala(0, max, g.H - pad.b, pad.t, v)];
+    });
+    var d = pts.map(function(p, i){ return (i ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1); }).join(" ");
+    g.svg.appendChild(el("path", { d:d, fill:"none", stroke:s.cor, "stroke-width":2, "stroke-linejoin":"round" }));
+    pts.forEach(function(p, i){
+      var c = el("circle", { cx:p[0], cy:p[1], r:2.6, fill:"#fff", stroke:s.cor, "stroke-width":1.8 });
+      g.svg.appendChild(c);
+      var t = el("title", {}, s.nome + " · " + labels[i] + ": " + (fmt || fmtEixo)(s.valores[i]));
+      c.appendChild(t);
+    });
+  });
+  // legenda
+  var lx = pad.l;
+  series.forEach(function(s){
+    g.svg.appendChild(el("rect", { x:lx, y:6, width:9, height:9, rx:2, fill:s.cor }));
+    g.svg.appendChild(el("text", { x:lx + 13, y:14, "font-size":10.5, fill:"#64748b" }, s.nome));
+    lx += 13 + s.nome.length * 6 + 16;
+  });
+}
+
+function graficoBarras(host, labels, series, fmt){
+  host.innerHTML = "";
+  if (!labels.length){ host.innerHTML = '<div class="vazio">Sem dados</div>'; return; }
+  var g = novoGrafico(host, 280);
+  var pad = { l:52, r:14, t:28, b:34 };
+  var todos = [];
+  series.forEach(function(s){ todos = todos.concat(s.valores); });
+  var max = Math.max.apply(null, todos.concat([0])) || 1;
+  eixosY(g, 0, max, pad, fmt);
+  eixosX(g, labels, pad);
+
+  var n = labels.length;
+  var larguraTotal = (g.W - pad.l - pad.r) / Math.max(n, 1);
+  var grupo = Math.min(larguraTotal * 0.62, 54);
+  var barra = grupo / series.length;
+
+  labels.forEach(function(lb, i){
+    var centro = escala(0, Math.max(n - 1, 1), pad.l, g.W - pad.r, i);
+    if (n === 1) centro = (pad.l + g.W - pad.r) / 2;
+    series.forEach(function(s, si){
+      var v = s.valores[i] || 0;
+      var alt = escala(0, max, g.H - pad.b, pad.t, v) ;
+      var y = escala(0, max, g.H - pad.b, pad.t, v);
+      var x = centro - grupo / 2 + si * barra;
+      var r = el("rect", {
+        x: x + 0.5, y: y, width: Math.max(barra - 1.5, 1.5), height: Math.max(g.H - pad.b - y, 0),
+        fill: s.cor, rx: 2.5
+      });
+      var t = el("title", {}, s.nome + " · " + lb + ": " + (fmt || fmtEixo)(v));
+      r.appendChild(t);
+      g.svg.appendChild(r);
+    });
+  });
+  if (series.length > 1){
+    var lx = pad.l;
+    series.forEach(function(s){
+      g.svg.appendChild(el("rect", { x:lx, y:6, width:9, height:9, rx:2, fill:s.cor }));
+      g.svg.appendChild(el("text", { x:lx + 13, y:14, "font-size":10.5, fill:"#64748b" }, s.nome));
+      lx += 13 + s.nome.length * 6 + 16;
+    });
+  }
+}
+
+function graficoRosca(host, itens, fmt){
+  host.innerHTML = "";
+  if (!itens.length || itens.every(function(i){ return !i.valor; })){
+    host.innerHTML = '<div class="vazio">Sem dados</div>';
+    return;
+  }
+  var g = novoGrafico(host, 240);
+  var cx = 210, cy = 118, raio = 78, larg = 26;
+  var total = itens.reduce(function(s, i){ return s + i.valor; }, 0) || 1;
+  var circ = 2 * Math.PI * raio;
+  var desloc = 0;
+  itens.forEach(function(it){
+    var frac = it.valor / total;
+    var c = el("circle", {
+      cx:cx, cy:cy, r:raio, fill:"none", stroke:it.cor || "#1f6fb2",
+      "stroke-width":larg, "stroke-dasharray": (frac * circ).toFixed(2) + " " + (circ - frac * circ).toFixed(2),
+      "stroke-dashoffset": (-desloc * circ).toFixed(2),
+      transform: "rotate(-90 " + cx + " " + cy + ")"
+    });
+    c.appendChild(el("title", {}, it.nome + ": " + (fmt || fmtEixo)(it.valor) + " (" + n1(frac * 100) + "%)"));
+    g.svg.appendChild(c);
+    desloc += frac;
+  });
+  // legenda
+  var ly = 34;
+  itens.forEach(function(it){
+    g.svg.appendChild(el("rect", { x:390, y:ly, width:10, height:10, rx:2, fill:it.cor || "#1f6fb2" }));
+    g.svg.appendChild(el("text", { x:406, y:ly + 9, "font-size":11.5, fill:"#334155" }, it.nome));
+    g.svg.appendChild(el("text", { x:g.W - pad2(), y:ly + 9, "font-size":11.5, fill:"#0f172a", "text-anchor":"end", "font-weight":600 },
+      (fmt || fmtEixo)(it.valor)));
+    ly += 22;
+    if (ly > 200) return;
+  });
+  function pad2(){ return 16; }
+}
+
+/* ============================================================
+   CÁLCULOS
+   ============================================================ */
+function agruparMensal(lista){
+  var m = {};
+  lista.forEach(function(h){
+    var ym = h.data.slice(0,7);
+    if (!m[ym]) m[ym] = { p1:0, p2:0, dias:{} };
+    m[ym].p1 += h.p1 || 0;
+    m[ym].p2 += h.p2 || 0;
+    m[ym].dias[h.data.slice(0,10)] = true;
+  });
+  return m;
+}
+
+/* Dias efetivos: meses antigos vieram com total mensal no dia 01, então
+   usar a contagem de registros subestimaria os dias. */
+function diasEfetivos(mapaMensal){
+  var hoje = new Date();
+  var total = 0;
+  Object.keys(mapaMensal).forEach(function(ym){
+    var chaves = Object.keys(mapaMensal[ym].dias);
+    var soPrimeiro = chaves.length === 1 && chaves[0] === ym + "-01";
+    if (soPrimeiro){
+      var ano = Number(ym.slice(0,4)), mes = Number(ym.slice(5,7));
+      var ultimo = new Date(ano, mes, 0).getDate();
+      var atual = hoje.getFullYear() === ano && (hoje.getMonth() + 1) === mes;
+      total += atual ? hoje.getDate() : ultimo;
+    } else {
+      total += chaves.length;
+    }
+  });
+  return total || 1;
+}
+
+function combNome(id){
+  var c = DB.combustiveis.filter(function(x){ return x.id === id; })[0];
+  return c ? c.nome : "—";
+}
+function combCor(id){
+  var c = DB.combustiveis.filter(function(x){ return x.id === id; })[0];
+  return c ? (c.cor || "#1f6fb2") : "#94a3b8";
+}
+function fornNome(id){
+  var f = DB.fornecedores.filter(function(x){ return x.id === id; })[0];
+  return f ? f.nome : "—";
+}
+
+/* ============================================================
+   NAVEGAÇÃO
+   ============================================================ */
+var TELA = "painel";
+var ICONES = {
+  painel: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>',
+  vendas: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 2h12l1 20H5L6 2z"/><path d="M9 7h6"/></svg>',
+  compras: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1 3h15v13H1z"/><path d="M16 8h4l3 3v5h-7z"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="18.5" cy="18.5" r="2"/></svg>',
+  estoque: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/></svg>',
+  relatorios: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 21V9"/><path d="M9 21V3"/><path d="M15 21v-7"/><path d="M21 21V6"/></svg>',
+  cadastros: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 7 19.4a1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0-1.2-2.9H1a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 2.6 7a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 7 2.6h.1A1.7 1.7 0 0 0 8.8 1V1a2 2 0 1 1 4 0v.1A1.7 1.7 0 0 0 15 2.6a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>'
+};
+var MENU = [
+  { id:"painel", nome:"Painel" },
+  { id:"vendas", nome:"Vendas" },
+  { id:"compras", nome:"Compras" },
+  { id:"estoque", nome:"Estoque" },
+  { id:"relatorios", nome:"Relatórios" },
+  { id:"cadastros", nome:"Cadastros" }
+];
+
+function montarMenu(){
+  var html = MENU.map(function(m){
+    return '<button data-ir="' + m.id + '" class="' + (TELA === m.id ? "ativo" : "") + '">' +
+      ICONES[m.id] + '<span>' + m.nome + '</span></button>';
+  }).join("");
+  document.getElementById("menu").innerHTML = html;
+  document.getElementById("menuMobile").innerHTML = html;
+  Array.prototype.forEach.call(document.querySelectorAll("[data-ir]"), function(b){
+    b.onclick = function(){ ir(b.getAttribute("data-ir")); };
+  });
+}
+
+function ir(tela){
+  TELA = tela;
+  montarMenu();
+  var host = document.getElementById("view");
+  host.innerHTML = "";
+  window.scrollTo(0, 0);
+  if (tela === "painel") telaPainel(host);
+  else if (tela === "vendas") telaVendas(host);
+  else if (tela === "compras") telaCompras(host);
+  else if (tela === "estoque") telaEstoque(host);
+  else if (tela === "relatorios") telaRelatorios(host);
+  else if (tela === "cadastros") telaCadastros(host);
+}
+
+/* ============================================================
+   TELA: PAINEL
+   ============================================================ */
+function telaPainel(host){
+  var mensal = agruparMensal(DB.historico);
+  var chaves = Object.keys(mensal).sort();
+  var ultimo = chaves[chaves.length - 1];
+  var anterior = chaves[chaves.length - 2];
+  var at = ultimo ? mensal[ultimo] : { p1:0, p2:0, dias:{} };
+  var an = anterior ? mensal[anterior] : { p1:0, p2:0, dias:{} };
+  var totalAt = at.p1 + at.p2;
+  var totalAn = an.p1 + an.p2;
+  var variacao = totalAn > 0 ? (totalAt / totalAn - 1) * 100 : 0;
+
+  var soMes = {};
+  if (ultimo) soMes[ultimo] = at;
+  var dias = diasEfetivos(soMes);
+  var mediaDia = totalAt / dias;
+
+  var vendasMes = DB.vendas.filter(function(v){ return v.data.slice(0,7) === ultimo; });
+  var receitaMes = vendasMes.reduce(function(s, v){ return s + (v.valor_total || v.litros * v.preco_litro || 0); }, 0);
+  var comprasMes = DB.compras.filter(function(c){ return c.data.slice(0,7) === ultimo; });
+  var custoMes = comprasMes.reduce(function(s, c){ return s + (c.valor_total || c.litros * c.preco_litro || 0); }, 0);
+
+  var nomeMes = ultimo ? MESES_LONGOS[Number(ultimo.slice(5,7)) - 1] + " de " + ultimo.slice(0,4) : "—";
+
+  var html = '';
+  html += '<div class="cabecalho"><div><h2 class="titulo">Painel gerencial</h2>' +
+    '<p class="sub">Posição consolidada dos dois postos · ' + esc(nomeMes) + '</p></div></div>';
+
+  html += '<div class="kpis">';
+  html += '<div class="card kpi"><div class="kpi-top"><span class="kpi-label">Volume do mês</span>' +
+    ICONES.estoque + '</div><div class="kpi-valor">' + lit(totalAt) + '</div>' +
+    '<div class="kpi-nota ' + (variacao >= 0 ? "pos" : "neg") + '">' +
+    (variacao >= 0 ? "▲ " : "▼ ") + pct(Math.abs(variacao)) + ' vs mês anterior</div></div>';
+
+  html += '<div class="card kpi"><div class="kpi-top"><span class="kpi-label">Média por dia</span>' +
+    ICONES.relatorios + '</div><div class="kpi-valor">' + lit(mediaDia) + '</div>' +
+    '<div class="kpi-nota">Base: ' + n0(dias) + ' dias no mês</div></div>';
+
+  html += '<div class="card kpi"><div class="kpi-top"><span class="kpi-label">Receita lançada</span>' +
+    ICONES.vendas + '</div><div class="kpi-valor">' + brl(receitaMes) + '</div>' +
+    '<div class="kpi-nota">' + n0(vendasMes.length) + ' lançamentos no mês</div></div>';
+
+  html += '<div class="card kpi"><div class="kpi-top"><span class="kpi-label">Posto 1 · Posto 2</span>' +
+    ICONES.compras + '</div><div class="kpi-valor">' + lit(at.p1) + '</div>' +
+    '<div class="kpi-nota">Posto 2: ' + lit(at.p2) + '</div></div>';
+  html += '</div>';
+
+  html += '<div class="card grafico-card" style="margin-bottom:14px"><h3>Vendas mês a mês</h3>' +
+    '<p class="sub">Litros vendidos nos últimos 24 meses</p><div id="g-volume"></div></div>';
+
+  html += '<div class="grade g2">' +
+    '<div class="card grafico-card"><h3>Posto 1 × Posto 2</h3><p class="sub">Litros por mês, últimos 12 meses</p><div id="g-postos"></div></div>' +
+    '<div class="card grafico-card"><h3>Participação por posto</h3><p class="sub">Volume dos últimos 12 meses</p><div id="g-pizza"></div></div>' +
+    '</div>';
+
+  html += '<div class="grade g2">' +
+    '<div class="card grafico-card"><h3>Média por dia da semana</h3><p class="sub">Litros por dia · base diária de 2026</p><div id="g-semana"></div></div>' +
+    '<div class="card grafico-card"><h3>Vendas por combustível</h3><p class="sub">' +
+      (DB.vendas.length ? "Litros lançados por produto" : "Aparece quando as vendas forem lançadas") +
+      '</p><div id="g-comb"></div></div>' +
+    '</div>';
+
+  if (custoMes > 0 || receitaMes > 0){
+    html += '<div class="card grafico-card"><h3>Receita × custo do mês</h3>' +
+      '<p class="sub">' + brl(receitaMes) + ' de receita e ' + brl(custoMes) + ' de compras · margem ' +
+      brl(receitaMes - custoMes) + '</p>' +
+      '<div id="g-margem"></div></div>';
+  }
+
+  host.innerHTML = html;
+
+  var ult24 = chaves.slice(-24);
+  graficoArea(
+    document.getElementById("g-volume"),
+    ult24.map(mesCurto),
+    ult24.map(function(k){ return Math.round(mensal[k].p1 + mensal[k].p2); }),
+    "#1f6fb2"
+  );
+
+  var ult12 = chaves.slice(-12);
+  graficoBarras(
+    document.getElementById("g-postos"),
+    ult12.map(mesCurto),
+    [
+      { nome:"Posto 1", cor:"#0f172a", valores: ult12.map(function(k){ return Math.round(mensal[k].p1); }) },
+      { nome:"Posto 2", cor:"#1f6fb2", valores: ult12.map(function(k){ return Math.round(mensal[k].p2); }) }
+    ]
+  );
+
+  var soma1 = ult12.reduce(function(s,k){ return s + mensal[k].p1; }, 0);
+  var soma2 = ult12.reduce(function(s,k){ return s + mensal[k].p2; }, 0);
+  graficoRosca(document.getElementById("g-pizza"), [
+    { nome:"Posto 1", valor: Math.round(soma1), cor:"#0f172a" },
+    { nome:"Posto 2", valor: Math.round(soma2), cor:"#1f6fb2" }
+  ]);
+
+  // dia da semana: apenas registros diários (2026+)
+  var nomesDow = ["domingo","segunda","terça","quarta","quinta","sexta","sábado"];
+  var ordemDow = ["segunda","terça","quarta","quinta","sexta","sábado","domingo"];
+  var acc = {};
+  DB.historico.forEach(function(h){
+    if (h.data.slice(0,7) < "2026-01") return;
+    var d = new Date(h.data + "T12:00:00");
+    var nome = nomesDow[d.getDay()];
+    if (!acc[nome]) acc[nome] = { soma:0, n:0 };
+    acc[nome].soma += (h.p1 || 0) + (h.p2 || 0);
+    acc[nome].n += 1;
+  });
+  graficoBarras(
+    document.getElementById("g-semana"),
+    ordemDow.map(function(d){ return d.charAt(0).toUpperCase() + d.slice(1); }),
+    [{ nome:"Média", cor:"#1a7f4b", valores: ordemDow.map(function(d){
+      return acc[d] ? Math.round(acc[d].soma / acc[d].n) : 0;
+    }) }]
+  );
+
+  var porComb = {};
+  DB.vendas.forEach(function(v){
+    var nome = combNome(v.combustivel_id);
+    if (!porComb[nome]) porComb[nome] = { nome:nome, valor:0, cor: combCor(v.combustivel_id) };
+    porComb[nome].valor += v.litros || 0;
+  });
+  var listaComb = Object.keys(porComb).map(function(k){ return porComb[k]; })
+    .sort(function(a,b){ return b.valor - a.valor; });
+  var hostComb = document.getElementById("g-comb");
+  if (!listaComb.length){
+    hostComb.innerHTML = '<div class="vazio">Os gráficos por combustível, margem e preço médio aparecem<br>assim que as vendas forem lançadas</div>';
+  } else {
+    graficoRosca(hostComb, listaComb.map(function(c){
+      return { nome:c.nome, valor: Math.round(c.valor), cor:c.cor };
+    }));
+  }
+
+  var hostMargem = document.getElementById("g-margem");
+  if (hostMargem){
+    graficoBarras(hostMargem, ["Receita", "Compras", "Margem"],
+      [{ nome:"Mês atual", cor:"#1f6fb2", valores:[
+        Math.round(receitaMes), Math.round(custoMes), Math.round(receitaMes - custoMes)
+      ]}], brl);
+  }
+}
+
+/* ============================================================
+   TELA: VENDAS
+   ============================================================ */
+function telaVendas(host){
+  var html = '';
+  html += '<div class="cabecalho"><div><h2 class="titulo">Vendas</h2>' +
+    '<p class="sub">Lançamento e histórico de vendas por combustível</p></div></div>';
+
+  html += '<div class="card" style="margin-bottom:14px"><form id="fVenda" class="form-linha">' +
+    '<div class="campo"><label>Data</label><input type="date" name="data" value="' + hojeISO() + '" required></div>' +
+    '<div class="campo"><label>Posto</label><select name="posto">' +
+      POSTOS.map(function(p){ return '<option>' + p + '</option>'; }).join("") + '</select></div>' +
+    '<div class="campo"><label>Combustível</label><select name="combustivel_id">' +
+      DB.combustiveis.map(function(c){ return '<option value="' + c.id + '">' + esc(c.nome) + '</option>'; }).join("") +
+    '</select></div>' +
+    '<div class="campo"><label>Litros</label><input name="litros" inputmode="decimal" placeholder="0,00" required></div>' +
+    '<div class="campo"><label>Preço por litro</label><input name="preco" inputmode="decimal" placeholder="0,00" required></div>' +
+    '<div class="campo"><label>Pagamento</label><select name="pagamento">' +
+      PAGAMENTOS.map(function(p){ return '<option>' + p + '</option>'; }).join("") + '</select></div>' +
+    '<div class="acoes-form"><button class="btn" type="submit">Lançar venda</button></div>' +
+    '</form></div>';
+
+  var totalLitros = DB.vendas.reduce(function(s,v){ return s + (v.litros || 0); }, 0);
+  var totalReceita = DB.vendas.reduce(function(s,v){ return s + (v.valor_total || 0); }, 0);
+
+  html += '<div class="kpis">' +
+    '<div class="card kpi"><span class="kpi-label">Lançamentos</span><div class="kpi-valor">' + n0(DB.vendas.length) + '</div></div>' +
+    '<div class="card kpi"><span class="kpi-label">Volume</span><div class="kpi-valor">' + lit(totalLitros) + '</div></div>' +
+    '<div class="card kpi"><span class="kpi-label">Receita</span><div class="kpi-valor">' + brl(totalReceita) + '</div></div>' +
+    '</div>';
+
+  html += '<div class="card tabela-card">' +
+    '<div class="tabela-topo">' +
+      '<input id="buscaVenda" placeholder="Buscar por combustível, pagamento…" style="flex:1;min-width:180px">' +
+      '<select id="filtroPostoVenda"><option value="">Todos os postos</option>' +
+        POSTOS.map(function(p){ return '<option>' + p + '</option>'; }).join("") + '</select>' +
+    '</div>' +
+    '<div class="tabela-wrap"><table><thead><tr>' +
+      '<th>Data</th><th>Posto</th><th>Combustível</th><th class="num">Litros</th>' +
+      '<th class="num">R$/L</th><th class="num">Total</th><th>Pagamento</th><th></th>' +
+    '</tr></thead><tbody id="tbVendas"></tbody></table></div></div>';
+
+  host.innerHTML = html;
+
+  document.getElementById("fVenda").onsubmit = function(ev){
+    ev.preventDefault();
+    var f = ev.target;
+    var litros = toNum(f.litros.value);
+    var preco = toNum(f.preco.value);
+    if (!litros || !preco){ alert("Informe litros e preço por litro."); return; }
+    var btn = f.querySelector('button[type=submit]');
+    btn.disabled = true;
+    var reg = { data: f.data.value, posto: f.posto.value, combustivel_id: f.combustivel_id.value,
+                litros: litros, preco_litro: preco, valor_total: litros * preco,
+                forma_pagamento: f.pagamento.value };
+    gravar("vendas", reg, "Venda lançada: " + lit(litros) + " · " + brl(litros * preco), btn, function(){ ir("vendas"); });
+  };
+
+  function desenharTabela(){
+    var busca = (document.getElementById("buscaVenda").value || "").toLowerCase();
+    var posto = document.getElementById("filtroPostoVenda").value;
+    var lista = DB.vendas.slice().sort(function(a,b){ return a.data < b.data ? 1 : -1; })
+      .filter(function(v){
+        if (posto && v.posto !== posto) return false;
+        if (!busca) return true;
+        return (combNome(v.combustivel_id) + " " + (v.forma_pagamento || "")).toLowerCase().indexOf(busca) > -1;
+      });
+    var tb = document.getElementById("tbVendas");
+    if (!lista.length){
+      tb.innerHTML = '<tr class="vazio-linha"><td colspan="8">Nenhuma venda lançada. Use o formulário acima para começar.</td></tr>';
+      return;
+    }
+    tb.innerHTML = lista.slice(0, 400).map(function(v){
+      return '<tr>' +
+        '<td>' + dataBR(v.data) + '</td>' +
+        '<td>' + esc(v.posto) + '</td>' +
+        '<td class="negrito">' + esc(combNome(v.combustivel_id)) + '</td>' +
+        '<td class="num">' + n2(v.litros) + '</td>' +
+        '<td class="num">' + brl(v.preco_litro) + '</td>' +
+        '<td class="num negrito">' + brl(v.valor_total) + '</td>' +
+        '<td>' + esc(v.forma_pagamento || "—") + '</td>' +
+        '<td><button class="btn perigo mini" data-del="' + v.id + '">Excluir</button></td>' +
+      '</tr>';
+    }).join("");
+    Array.prototype.forEach.call(tb.querySelectorAll("[data-del]"), function(b){
+      b.onclick = function(){
+        if (!confirm("Excluir este lançamento de venda?")) return;
+        apagar("vendas", b.getAttribute("data-del"), "Lançamento excluído", function(){ ir("vendas"); });
+      };
+    });
+  }
+  document.getElementById("buscaVenda").oninput = desenharTabela;
+  document.getElementById("filtroPostoVenda").onchange = desenharTabela;
+  desenharTabela();
+}
+
+/* ============================================================
+   TELA: COMPRAS
+   ============================================================ */
+function telaCompras(host){
+  var html = '';
+  html += '<div class="cabecalho"><div><h2 class="titulo">Compras</h2>' +
+    '<p class="sub">Entradas de combustível por fornecedor</p></div></div>';
+
+  html += '<div class="card" style="margin-bottom:14px"><form id="fCompra" class="form-linha">' +
+    '<div class="campo"><label>Data</label><input type="date" name="data" value="' + hojeISO() + '" required></div>' +
+    '<div class="campo"><label>Posto</label><select name="posto">' +
+      POSTOS.map(function(p){ return '<option>' + p + '</option>'; }).join("") + '</select></div>' +
+    '<div class="campo"><label>Fornecedor</label><select name="fornecedor_id"><option value="">—</option>' +
+      DB.fornecedores.map(function(f){ return '<option value="' + f.id + '">' + esc(f.nome) + '</option>'; }).join("") +
+    '</select></div>' +
+    '<div class="campo"><label>Combustível</label><select name="combustivel_id">' +
+      DB.combustiveis.map(function(c){ return '<option value="' + c.id + '">' + esc(c.nome) + '</option>'; }).join("") +
+    '</select></div>' +
+    '<div class="campo"><label>Litros</label><input name="litros" inputmode="decimal" placeholder="0,00" required></div>' +
+    '<div class="campo"><label>Custo por litro</label><input name="preco" inputmode="decimal" placeholder="0,00" required></div>' +
+    '<div class="campo"><label>Nota fiscal</label><input name="nf" placeholder="Opcional"></div>' +
+    '<div class="acoes-form"><button class="btn" type="submit">Lançar compra</button></div>' +
+    '</form></div>';
+
+  var totalLitros = DB.compras.reduce(function(s,c){ return s + (c.litros || 0); }, 0);
+  var totalCusto = DB.compras.reduce(function(s,c){ return s + (c.valor_total || 0); }, 0);
+
+  html += '<div class="kpis">' +
+    '<div class="card kpi"><span class="kpi-label">Entradas</span><div class="kpi-valor">' + n0(DB.compras.length) + '</div></div>' +
+    '<div class="card kpi"><span class="kpi-label">Volume comprado</span><div class="kpi-valor">' + lit(totalLitros) + '</div></div>' +
+    '<div class="card kpi"><span class="kpi-label">Custo total</span><div class="kpi-valor">' + brl(totalCusto) + '</div></div>' +
+    '</div>';
+
+  html += '<div class="card grafico-card" style="margin-bottom:14px"><h3>Compras por fornecedor</h3>' +
+    '<p class="sub">Valor acumulado</p><div id="g-forn"></div></div>';
+
+  html += '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
+    '<th>Data</th><th>Posto</th><th>Fornecedor</th><th>Combustível</th>' +
+    '<th class="num">Litros</th><th class="num">Custo/L</th><th class="num">Total</th><th>NF</th><th></th>' +
+    '</tr></thead><tbody id="tbCompras"></tbody></table></div></div>';
+
+  host.innerHTML = html;
+
+  document.getElementById("fCompra").onsubmit = function(ev){
+    ev.preventDefault();
+    var f = ev.target;
+    var litros = toNum(f.litros.value);
+    var preco = toNum(f.preco.value);
+    if (!litros || !preco){ alert("Informe litros e custo por litro."); return; }
+    var btn = f.querySelector('button[type=submit]');
+    btn.disabled = true;
+    var reg = { data: f.data.value, posto: f.posto.value,
+                fornecedor_id: f.fornecedor_id.value || null,
+                combustivel_id: f.combustivel_id.value,
+                litros: litros, preco_litro: preco, valor_total: litros * preco,
+                nota_fiscal: f.nf.value };
+    gravar("compras", reg, "Compra lançada: " + lit(litros) + " · " + brl(litros * preco), btn, function(){ ir("compras"); });
+  };
+
+  var lista = DB.compras.slice().sort(function(a,b){ return a.data < b.data ? 1 : -1; });
+  var tb = document.getElementById("tbCompras");
+  if (!lista.length){
+    tb.innerHTML = '<tr class="vazio-linha"><td colspan="9">Nenhuma compra lançada ainda.</td></tr>';
+  } else {
+    tb.innerHTML = lista.map(function(c){
+      return '<tr>' +
+        '<td>' + dataBR(c.data) + '</td>' +
+        '<td>' + esc(c.posto) + '</td>' +
+        '<td>' + esc(fornNome(c.fornecedor_id)) + '</td>' +
+        '<td class="negrito">' + esc(combNome(c.combustivel_id)) + '</td>' +
+        '<td class="num">' + n2(c.litros) + '</td>' +
+        '<td class="num">' + brl(c.preco_litro) + '</td>' +
+        '<td class="num negrito">' + brl(c.valor_total) + '</td>' +
+        '<td>' + esc(c.nota_fiscal || "—") + '</td>' +
+        '<td><button class="btn perigo mini" data-del="' + c.id + '">Excluir</button></td>' +
+      '</tr>';
+    }).join("");
+    Array.prototype.forEach.call(tb.querySelectorAll("[data-del]"), function(b){
+      b.onclick = function(){
+        if (!confirm("Excluir esta compra?")) return;
+        apagar("compras", b.getAttribute("data-del"), "Compra excluída", function(){ ir("compras"); });
+      };
+    });
+  }
+
+  var porForn = {};
+  DB.compras.forEach(function(c){
+    var nome = fornNome(c.fornecedor_id);
+    if (!porForn[nome]) porForn[nome] = 0;
+    porForn[nome] += c.valor_total || 0;
+  });
+  var itens = Object.keys(porForn).map(function(k){ return { nome:k, valor: Math.round(porForn[k]) }; })
+    .sort(function(a,b){ return b.valor - a.valor; }).slice(0, 6);
+  var gf = document.getElementById("g-forn");
+  if (!itens.length){
+    gf.innerHTML = '<div class="vazio">Aparece quando as compras forem lançadas</div>';
+  } else {
+    graficoBarras(gf, itens.map(function(i){ return i.nome; }),
+      [{ nome:"Valor", cor:"#0f172a", valores: itens.map(function(i){ return i.valor; }) }], brl);
+  }
+}
+
+/* ============================================================
+   TELA: ESTOQUE
+   ============================================================ */
+function telaEstoque(host){
+  var totalEstoque = DB.tanques.reduce(function(s,t){ return s + (t.estoque_atual || 0); }, 0);
+  var capacidade = DB.tanques.reduce(function(s,t){ return s + (t.capacidade_litros || 0); }, 0);
+  var criticos = DB.tanques.filter(function(t){
+    return (t.estoque_minimo || 0) > 0 && (t.estoque_atual || 0) <= t.estoque_minimo;
+  });
+  var entradas = DB.compras.reduce(function(s,c){ return s + (c.litros || 0); }, 0);
+  var saidas = DB.vendas.reduce(function(s,v){ return s + (v.litros || 0); }, 0);
+
+  var html = '<div class="cabecalho"><div><h2 class="titulo">Estoque</h2>' +
+    '<p class="sub">Posição de cada tanque e nível mínimo</p></div></div>';
+
+  html += '<div class="kpis">' +
+    '<div class="card kpi"><span class="kpi-label">Em estoque</span><div class="kpi-valor">' + lit(totalEstoque) + '</div>' +
+      '<div class="kpi-nota">de ' + lit(capacidade) + ' de capacidade</div></div>' +
+    '<div class="card kpi"><span class="kpi-label">Entradas lançadas</span><div class="kpi-valor">' + lit(entradas) + '</div></div>' +
+    '<div class="card kpi"><span class="kpi-label">Saídas lançadas</span><div class="kpi-valor">' + lit(saidas) + '</div></div>' +
+    '</div>';
+
+  if (criticos.length){
+    html += '<div class="aviso-lista" style="background:#fffbeb;border-color:#fde68a;color:#92400e">' +
+      '<strong>' + criticos.length + '</strong> tanque(s) no nível mínimo ou abaixo: ' +
+      esc(criticos.map(function(t){ return t.nome; }).join(", ")) + '</div>';
+  }
+
+  html += '<div class="card" style="margin-bottom:14px"><form id="fTanque" class="form-linha">' +
+    '<div class="campo"><label>Tanque</label><select name="tanque_id">' +
+      DB.tanques.map(function(t){ return '<option value="' + t.id + '">' + esc(t.nome) + ' · ' + t.posto + '</option>'; }).join("") +
+    '</select></div>' +
+    '<div class="campo"><label>Movimento</label><select name="tipo">' +
+      '<option value="entrada">Entrada (abastecimento)</option>' +
+      '<option value="saida">Saída (ajuste / perda)</option></select></div>' +
+    '<div class="campo"><label>Litros</label><input name="litros" inputmode="decimal" placeholder="0,00" required></div>' +
+    '<div class="acoes-form"><button class="btn" type="submit">Confirmar</button></div>' +
+    '</form></div>';
+
+  html += '<div class="tanques">';
+  DB.tanques.forEach(function(t){
+    var atual = t.estoque_atual || 0;
+    var cap = t.capacidade_litros || 0;
+    var min = t.estoque_minimo || 0;
+    var pctNivel = cap > 0 ? Math.min(100, (atual / cap) * 100) : 0;
+    var baixo = min > 0 && atual <= min;
+    html += '<div class="card tanque">' +
+      '<div class="tanque-top"><div><div class="tanque-nome">' + esc(t.nome) + '</div>' +
+        '<div class="tanque-sub">' + esc(t.posto) + ' · ' + esc(combNome(t.combustivel_id)) + '</div></div>' +
+        '<span class="tag ' + (baixo ? "repor" : "ok") + '">' + (baixo ? "REPOR" : "OK") + '</span></div>' +
+      '<div class="kpi-valor" style="font-size:19px;margin-top:11px">' + lit(atual) + '</div>' +
+      '<div class="barra"><span class="' + (baixo ? "baixo" : "") + '" style="width:' + pctNivel.toFixed(1) + '%"></span></div>' +
+      '<div class="tanque-base"><span>' + n0(pctNivel) + '% da capacidade</span><span>mínimo ' + lit(min) + '</span></div>' +
+      '</div>';
+  });
+  if (!DB.tanques.length){
+    html += '<div class="card" style="padding:30px;text-align:center;color:var(--txt3);grid-column:1/-1">' +
+      'Nenhum tanque cadastrado. Cadastre em Cadastros.</div>';
+  }
+  html += '</div>';
+
+  host.innerHTML = html;
+
+  document.getElementById("fTanque").onsubmit = function(ev){
+    ev.preventDefault();
+    var f = ev.target;
+    var qtd = toNum(f.litros.value);
+    if (!qtd){ alert("Informe a quantidade de litros."); return; }
+    var t = DB.tanques.filter(function(x){ return x.id === f.tanque_id.value; })[0];
+    if (!t) return;
+    var atual = Number(t.estoque_atual) || 0;
+    var novo = f.tipo.value === "entrada" ? atual + qtd : Math.max(0, atual - qtd);
+    var btn = f.querySelector('button[type=submit]');
+    if (btn) btn.disabled = true;
+    alterar("tanques", t.id, { estoque_atual: novo }).then(function(r){
+      if (!r.ok){ alert("Não foi possível gravar: " + r.erro); if (btn) btn.disabled = false; return; }
+      flash((f.tipo.value === "entrada" ? "Entrada" : "Saída") + " registrada · " + t.nome + ": " + lit(novo));
+      ir("estoque");
+    });
+  };
+}
+
+/* ============================================================
+   TELA: RELATÓRIOS
+   ============================================================ */
+var FILTRO = { de:"", ate:"", posto:"" };
+
+function telaRelatorios(host){
+  var html = '<div class="cabecalho"><div><h2 class="titulo">Relatórios gerenciais</h2>' +
+    '<p class="sub">Vendas, compras e margem por período, posto e combustível</p></div></div>';
+
+  html += '<div class="card" style="margin-bottom:14px"><div class="form-linha">' +
+    '<div class="campo"><label>De</label><input type="date" id="fDe" value="' + FILTRO.de + '"></div>' +
+    '<div class="campo"><label>Até</label><input type="date" id="fAte" value="' + FILTRO.ate + '"></div>' +
+    '<div class="campo"><label>Posto</label><select id="fPosto"><option value="">Todos</option>' +
+      POSTOS.map(function(p){ return '<option' + (FILTRO.posto === p ? " selected" : "") + '>' + p + '</option>'; }).join("") +
+    '</select></div>' +
+    '<div class="acoes-form"><button class="btn sec" id="btnCsv">Exportar CSV</button></div>' +
+    '</div></div>';
+
+  html += '<div id="relCorpo"></div>';
+  host.innerHTML = html;
+
+  document.getElementById("fDe").onchange = function(e){ FILTRO.de = e.target.value; ir("relatorios"); };
+  document.getElementById("fAte").onchange = function(e){ FILTRO.ate = e.target.value; ir("relatorios"); };
+  document.getElementById("fPosto").onchange = function(e){ FILTRO.posto = e.target.value; ir("relatorios"); };
+
+  function dentro(d){
+    var x = String(d).slice(0,10);
+    if (FILTRO.de && x < FILTRO.de) return false;
+    if (FILTRO.ate && x > FILTRO.ate) return false;
+    return true;
+  }
+
+  var hist = DB.historico.filter(function(h){ return dentro(h.data); });
+  var vendas = DB.vendas.filter(function(v){ return dentro(v.data) && (!FILTRO.posto || v.posto === FILTRO.posto); });
+  var compras = DB.compras.filter(function(c){ return dentro(c.data) && (!FILTRO.posto || c.posto === FILTRO.posto); });
+
+  var volume = hist.reduce(function(s,h){ return s + (h.p1 || 0) + (h.p2 || 0); }, 0);
+  var receita = vendas.reduce(function(s,v){ return s + (v.valor_total || 0); }, 0);
+  var custo = compras.reduce(function(s,c){ return s + (c.valor_total || 0); }, 0);
+  var litrosVend = vendas.reduce(function(s,v){ return s + (v.litros || 0); }, 0);
+  var litrosComp = compras.reduce(function(s,c){ return s + (c.litros || 0); }, 0);
+  var mapaHist = agruparMensal(hist);
+  var dias = diasEfetivos(mapaHist);
+
+  var corpo = '';
+  corpo += '<div class="kpis">' +
+    '<div class="card kpi"><span class="kpi-label">Volume vendido</span><div class="kpi-valor">' + lit(volume) + '</div>' +
+      '<div class="kpi-nota">' + lit(volume / dias) + ' por dia</div></div>' +
+    '<div class="card kpi"><span class="kpi-label">Receita</span><div class="kpi-valor">' + brl(receita) + '</div>' +
+      '<div class="kpi-nota">preço médio ' + brl(litrosVend > 0 ? receita / litrosVend : 0) + '/L</div></div>' +
+    '<div class="card kpi"><span class="kpi-label">Custo de compra</span><div class="kpi-valor">' + brl(custo) + '</div>' +
+      '<div class="kpi-nota">compra média ' + brl(litrosComp > 0 ? custo / litrosComp : 0) + '/L</div></div>' +
+    '<div class="card kpi"><span class="kpi-label">Margem bruta</span><div class="kpi-valor">' + brl(receita - custo) + '</div>' +
+      '<div class="kpi-nota">' + (receita > 0 ? pct((receita - custo) / receita * 100) : "—") + ' sobre a receita</div></div>' +
+    '</div>';
+
+  // série mensal
+  var serie = {};
+  Object.keys(mapaHist).forEach(function(ym){
+    serie[ym] = { p1: mapaHist[ym].p1, p2: mapaHist[ym].p2, receita:0, custo:0 };
+  });
+  vendas.forEach(function(v){
+    var ym = v.data.slice(0,7);
+    if (!serie[ym]) serie[ym] = { p1:0, p2:0, receita:0, custo:0 };
+    serie[ym].receita += v.valor_total || 0;
+  });
+  compras.forEach(function(c){
+    var ym = c.data.slice(0,7);
+    if (!serie[ym]) serie[ym] = { p1:0, p2:0, receita:0, custo:0 };
+    serie[ym].custo += c.valor_total || 0;
+  });
+  var chaves = Object.keys(serie).sort();
+
+  corpo += '<div class="card grafico-card" style="margin-bottom:14px"><h3>Volume mês a mês</h3>' +
+    '<p class="sub">Litros vendidos no período filtrado</p><div id="r-volume"></div></div>';
+
+  corpo += '<div class="grade g2">' +
+    '<div class="card grafico-card"><h3>Posto 1 × Posto 2</h3><p class="sub">Litros por mês</p><div id="r-postos"></div></div>' +
+    '<div class="card grafico-card"><h3>Receita × custo</h3><p class="sub">Valores por mês</p><div id="r-margem"></div></div>' +
+    '</div>';
+
+  corpo += '<div class="grade g2">' +
+    '<div class="card grafico-card"><h3>Média por dia da semana</h3><p class="sub">Litros por dia · base diária de 2026</p><div id="r-semana"></div></div>' +
+    '<div class="card grafico-card"><h3>Receita por combustível</h3><p class="sub">Período filtrado</p><div id="r-comb"></div></div>' +
+    '</div>';
+
+  corpo += '<div id="r-tabela"></div>';
+  document.getElementById("relCorpo").innerHTML = corpo;
+
+  graficoArea(document.getElementById("r-volume"), chaves.map(mesCurto),
+    chaves.map(function(k){ return Math.round(serie[k].p1 + serie[k].p2); }), "#1f6fb2");
+
+  graficoBarras(document.getElementById("r-postos"), chaves.map(mesCurto), [
+    { nome:"Posto 1", cor:"#0f172a", valores: chaves.map(function(k){ return Math.round(serie[k].p1); }) },
+    { nome:"Posto 2", cor:"#1f6fb2", valores: chaves.map(function(k){ return Math.round(serie[k].p2); }) }
+  ]);
+
+  graficoLinhas(document.getElementById("r-margem"), chaves.map(mesCurto), [
+    { nome:"Receita", cor:"#1a7f4b", valores: chaves.map(function(k){ return Math.round(serie[k].receita); }) },
+    { nome:"Custo", cor:"#b3261e", valores: chaves.map(function(k){ return Math.round(serie[k].custo); }) }
+  ], brl);
+
+  var nomesDow = ["domingo","segunda","terça","quarta","quinta","sexta","sábado"];
+  var ordemDow = ["segunda","terça","quarta","quinta","sexta","sábado","domingo"];
+  var accDow = {};
+  hist.forEach(function(h){
+    if (h.data.slice(0,7) < "2026-01") return;
+    var d = new Date(h.data + "T12:00:00");
+    var nome = nomesDow[d.getDay()];
+    if (!accDow[nome]) accDow[nome] = { soma:0, n:0 };
+    accDow[nome].soma += (h.p1 || 0) + (h.p2 || 0);
+    accDow[nome].n += 1;
+  });
+  graficoBarras(document.getElementById("r-semana"),
+    ordemDow.map(function(d){ return d.charAt(0).toUpperCase() + d.slice(1); }),
+    [{ nome:"Média", cor:"#1a7f4b", valores: ordemDow.map(function(d){
+      return accDow[d] ? Math.round(accDow[d].soma / accDow[d].n) : 0;
+    }) }]);
+
+  var porComb = {};
+  vendas.forEach(function(v){
+    var nome = combNome(v.combustivel_id);
+    if (!porComb[nome]) porComb[nome] = { nome:nome, litros:0, receita:0, cor: combCor(v.combustivel_id) };
+    porComb[nome].litros += v.litros || 0;
+    porComb[nome].receita += v.valor_total || 0;
+  });
+  var listaComb = Object.keys(porComb).map(function(k){ return porComb[k]; })
+    .sort(function(a,b){ return b.receita - a.receita; });
+
+  var hostComb = document.getElementById("r-comb");
+  if (!listaComb.length){
+    hostComb.innerHTML = '<div class="vazio">Sem vendas no período</div>';
+  } else {
+    graficoRosca(hostComb, listaComb.map(function(c){
+      return { nome:c.nome, valor: Math.round(c.receita), cor:c.cor };
+    }), brl);
+  }
+
+  if (listaComb.length){
+    var linhas = listaComb.map(function(c){
+      return '<tr><td class="negrito">' + esc(c.nome) + '</td>' +
+        '<td class="num">' + n2(c.litros) + '</td>' +
+        '<td class="num">' + brl(c.receita) + '</td>' +
+        '<td class="num">' + brl(c.litros > 0 ? c.receita / c.litros : 0) + '</td>' +
+        '<td class="num">' + pct(receita > 0 ? c.receita / receita * 100 : 0) + '</td></tr>';
+    }).join("");
+    document.getElementById("r-tabela").innerHTML =
+      '<div class="card tabela-card"><div class="tabela-topo"><strong style="font-size:13px">Desempenho por combustível</strong></div>' +
+      '<div class="tabela-wrap"><table><thead><tr><th>Combustível</th><th class="num">Litros</th>' +
+      '<th class="num">Receita</th><th class="num">Preço médio</th><th class="num">% da receita</th>' +
+      '</tr></thead><tbody>' + linhas + '</tbody></table></div></div>';
+  }
+
+  document.getElementById("btnCsv").onclick = function(){
+    var cab = ["mes","litros_posto1","litros_posto2","litros_total","receita","custo","margem"];
+    var linhasCsv = chaves.map(function(k){
+      var s = serie[k];
+      return [mesCurto(k), n2(s.p1).replace(/\./g,""), n2(s.p2).replace(/\./g,""),
+        n2(s.p1 + s.p2).replace(/\./g,""), n2(s.receita).replace(/\./g,""),
+        n2(s.custo).replace(/\./g,""), n2(s.receita - s.custo).replace(/\./g,"")].join(";");
+    });
+    baixar("relatorio-auto-posto.csv", cab.join(";") + "\n" + linhasCsv.join("\n"), "text/csv");
+    flash("CSV gerado");
+  };
+}
+
+function baixar(nome, conteudo, tipo){
+  var blob = new Blob(["\ufeff" + conteudo], { type: (tipo || "text/plain") + ";charset=utf-8" });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url; a.download = nome;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
+}
+
+/* ============================================================
+   TELA: CADASTROS
+   ============================================================ */
+var ABA_CAD = "combustiveis";
+
+function telaCadastros(host){
+  var abas = [
+    { id:"combustiveis", nome:"Combustíveis" },
+    { id:"tanques", nome:"Tanques" },
+    { id:"fornecedores", nome:"Fornecedores" },
+    { id:"usuarios", nome:"Usuários" },
+    { id:"versoes", nome:"Versões" },
+    { id:"backup", nome:"Backup" }
+  ];
+  var html = '<div class="cabecalho"><div><h2 class="titulo">Cadastros</h2>' +
+    '<p class="sub">Combustíveis, tanques, fornecedores, versões e backup dos dados</p></div></div>';
+  html += '<div class="abas">' + abas.map(function(a){
+    return '<button data-aba="' + a.id + '" class="' + (ABA_CAD === a.id ? "ativo" : "") + '">' + a.nome + '</button>';
+  }).join("") + '</div><div id="corpoCad"></div>';
+  host.innerHTML = html;
+
+  Array.prototype.forEach.call(document.querySelectorAll("[data-aba]"), function(b){
+    b.onclick = function(){ ABA_CAD = b.getAttribute("data-aba"); ir("cadastros"); };
+  });
+
+  if (ABA_CAD === "usuarios") cadUsuarios();
+  else if (ABA_CAD === "combustiveis") cadCombustiveis();
+  else if (ABA_CAD === "tanques") cadTanques();
+  else if (ABA_CAD === "fornecedores") cadFornecedores();
+  else if (ABA_CAD === "versoes") cadVersoes();
+  else cadBackup();
+}
+
+function cadCombustiveis(){
+  var c = document.getElementById("corpoCad");
+  c.innerHTML = '<div class="card" style="margin-bottom:14px"><form id="fComb" class="form-linha">' +
+    '<div class="campo"><label>Nome</label><input name="nome" placeholder="Ex.: Gasolina Comum" required></div>' +
+    '<div class="campo"><label>Categoria</label><select name="categoria">' +
+      CATEGORIAS.map(function(x){ return '<option>' + x + '</option>'; }).join("") + '</select></div>' +
+    '<div class="campo"><label>Cor</label><input name="cor" type="color" value="#1f6fb2" style="padding:3px"></div>' +
+    '<div class="acoes-form"><button class="btn" type="submit">Adicionar</button></div>' +
+    '</form></div>' +
+    '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
+    '<th>Nome</th><th>Categoria</th><th>Cor</th><th></th></tr></thead><tbody>' +
+    DB.combustiveis.map(function(x){
+      return '<tr><td class="negrito">' + esc(x.nome) + '</td><td>' + esc(x.categoria) + '</td>' +
+        '<td><span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:' + esc(x.cor || "#ccc") + '"></span></td>' +
+        '<td><button class="btn perigo mini" data-delcomb="' + x.id + '">Excluir</button></td></tr>';
+    }).join("") + '</tbody></table></div></div>';
+
+  document.getElementById("fComb").onsubmit = function(ev){
+    ev.preventDefault();
+    var f = ev.target;
+    var btn = f.querySelector('button[type=submit]');
+    btn.disabled = true;
+    gravar("combustiveis", { nome: f.nome.value.trim(), categoria: f.categoria.value,
+      cor: f.cor.value, ordem: DB.combustiveis.length + 1, ativo: true },
+      "Combustível cadastrado", btn, function(){ ir("cadastros"); });
+  };
+  Array.prototype.forEach.call(c.querySelectorAll("[data-delcomb]"), function(b){
+    b.onclick = function(){
+      var id = b.getAttribute("data-delcomb");
+      var emUso = DB.vendas.some(function(v){ return v.combustivel_id === id; }) ||
+                  DB.compras.some(function(x){ return x.combustivel_id === id; }) ||
+                  DB.tanques.some(function(t){ return t.combustivel_id === id; });
+      if (emUso){ alert("Não é possível excluir: este combustível está em uso em vendas, compras ou tanques."); return; }
+      if (!confirm("Excluir este combustível?")) return;
+      apagar("combustiveis", id, "Combustível excluído", function(){ ir("cadastros"); });
+    };
+  });
+}
+
+function cadTanques(){
+  var c = document.getElementById("corpoCad");
+  c.innerHTML = '<div class="card" style="margin-bottom:14px"><form id="fTanq" class="form-linha">' +
+    '<div class="campo"><label>Nome</label><input name="nome" placeholder="TQ-07" required></div>' +
+    '<div class="campo"><label>Posto</label><select name="posto">' +
+      POSTOS.map(function(p){ return '<option>' + p + '</option>'; }).join("") + '</select></div>' +
+    '<div class="campo"><label>Combustível</label><select name="comb">' +
+      DB.combustiveis.map(function(x){ return '<option value="' + x.id + '">' + esc(x.nome) + '</option>'; }).join("") +
+    '</select></div>' +
+    '<div class="campo"><label>Capacidade (L)</label><input name="cap" inputmode="decimal" placeholder="15000"></div>' +
+    '<div class="campo"><label>Mínimo (L)</label><input name="min" inputmode="decimal" placeholder="3000"></div>' +
+    '<div class="acoes-form"><button class="btn" type="submit">Adicionar</button></div>' +
+    '</form></div>' +
+    '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
+    '<th>Tanque</th><th>Posto</th><th>Combustível</th><th class="num">Capacidade</th>' +
+    '<th class="num">Atual</th><th class="num">Mínimo</th><th></th></tr></thead><tbody>' +
+    DB.tanques.map(function(t){
+      return '<tr><td class="negrito">' + esc(t.nome) + '</td><td>' + esc(t.posto) + '</td>' +
+        '<td>' + esc(combNome(t.combustivel_id)) + '</td>' +
+        '<td class="num">' + lit(t.capacidade_litros) + '</td>' +
+        '<td class="num negrito">' + lit(t.estoque_atual) + '</td>' +
+        '<td class="num">' + lit(t.estoque_minimo) + '</td>' +
+        '<td><button class="btn perigo mini" data-deltanq="' + t.id + '">Excluir</button></td></tr>';
+    }).join("") + '</tbody></table></div></div>';
+
+  document.getElementById("fTanq").onsubmit = function(ev){
+    ev.preventDefault();
+    var f = ev.target;
+    var btn = f.querySelector('button[type=submit]');
+    btn.disabled = true;
+    gravar("tanques", {
+      nome: f.nome.value.trim(), posto: f.posto.value, combustivel_id: f.comb.value,
+      capacidade_litros: toNum(f.cap.value), estoque_atual: 0,
+      estoque_minimo: toNum(f.min.value), ativo: true
+    }, "Tanque cadastrado", btn, function(){ ir("cadastros"); });
+  };
+  Array.prototype.forEach.call(c.querySelectorAll("[data-deltanq]"), function(b){
+    b.onclick = function(){
+      if (!confirm("Excluir este tanque?")) return;
+      apagar("tanques", b.getAttribute("data-deltanq"), "Tanque excluído", function(){ ir("cadastros"); });
+    };
+  });
+}
+
+function cadFornecedores(){
+  var c = document.getElementById("corpoCad");
+  c.innerHTML = '<div class="card" style="margin-bottom:14px"><form id="fForn" class="form-linha">' +
+    '<div class="campo"><label>Nome</label><input name="nome" required></div>' +
+    '<div class="campo"><label>CNPJ</label><input name="cnpj"></div>' +
+    '<div class="campo"><label>Telefone</label><input name="telefone"></div>' +
+    '<div class="acoes-form"><button class="btn" type="submit">Adicionar</button></div>' +
+    '</form></div>' +
+    '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
+    '<th>Nome</th><th>CNPJ</th><th>Telefone</th><th></th></tr></thead><tbody>' +
+    (DB.fornecedores.length ? DB.fornecedores.map(function(f){
+      return '<tr><td class="negrito">' + esc(f.nome) + '</td><td>' + esc(f.cnpj || "—") + '</td>' +
+        '<td>' + esc(f.telefone || "—") + '</td>' +
+        '<td><button class="btn perigo mini" data-delforn="' + f.id + '">Excluir</button></td></tr>';
+    }).join("") : '<tr class="vazio-linha"><td colspan="4">Nenhum fornecedor cadastrado.</td></tr>') +
+    '</tbody></table></div></div>';
+
+  document.getElementById("fForn").onsubmit = function(ev){
+    ev.preventDefault();
+    var f = ev.target;
+    var btn = f.querySelector('button[type=submit]');
+    btn.disabled = true;
+    gravar("fornecedores", { nome: f.nome.value.trim(), cnpj: f.cnpj.value, telefone: f.telefone.value, ativo: true },
+      "Fornecedor cadastrado", btn, function(){ ir("cadastros"); });
+  };
+  Array.prototype.forEach.call(c.querySelectorAll("[data-delforn]"), function(b){
+    b.onclick = function(){
+      if (!confirm("Excluir este fornecedor?")) return;
+      apagar("fornecedores", b.getAttribute("data-delforn"), "Fornecedor excluído", function(){ ir("cadastros"); });
+    };
+  });
+}
+
+function cadVersoes(){
+  var c = document.getElementById("corpoCad");
+  var lista = DB.versoes.slice().reverse();
+  c.innerHTML = '<div class="aviso-lista">A versão inicia em <strong>V 0.0.1</strong> e sobe 1 no último ' +
+    'dígito a cada compilação entregue. Total de ' + n0(DB.versoes.length) + ' compilações registradas.</div>' +
+    '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
+    '<th>Versão</th><th>Descrição</th><th>Autor</th></tr></thead><tbody>' +
+    (lista.length ? lista.map(function(v){
+      return '<tr><td class="lista-versao">' + esc(v.versao) + '</td>' +
+        '<td style="white-space:normal">' + esc(v.descricao || "—") + '</td>' +
+        '<td>' + esc(v.autor || "—") + '</td></tr>';
+    }).join("") : '<tr class="vazio-linha"><td colspan="3">Sem histórico.</td></tr>') +
+    '</tbody></table></div></div>';
+}
+
+function cadUsuarios(){
+  var c = document.getElementById("corpoCad");
+
+  if (!ehAdmin()){
+    c.innerHTML = '<div class="card" style="padding:18px"><p class="sub" style="margin:0">' +
+      'Só o administrador pode gerenciar usuários e permissões.</p></div>';
+    return;
+  }
+
+  var linhas = DB.perfis.map(function(u){
+    var eu = u.id === USUARIO.id;
+    return '<tr>' +
+      '<td class="negrito">' + esc(u.nome) + (eu ? ' <span class="badge-papel">você</span>' : '') + '</td>' +
+      '<td>' + esc(u.email || "—") + '</td>' +
+      '<td><select data-papel="' + u.id + '"' + (eu ? ' disabled title="Você não pode mudar o próprio papel"' : '') + '>' +
+        '<option value="operador"' + (u.papel === 'operador' ? ' selected' : '') + '>Operador</option>' +
+        '<option value="admin"' + (u.papel === 'admin' ? ' selected' : '') + '>Administrador</option>' +
+      '</select></td>' +
+      '<td>' + (u.ativo === false
+        ? '<span class="badge-papel" style="background:#fee2e2;color:#991b1b">desativado</span>'
+        : '<span class="badge-papel" style="background:#dcfce7;color:#166534">ativo</span>') + '</td>' +
+      '<td>' + (eu ? '' : '<button class="btn sec mini" data-ativar="' + u.id + '" data-estado="' + (u.ativo === false ? '1' : '0') + '">' +
+        (u.ativo === false ? 'Reativar' : 'Desativar') + '</button>') + '</td>' +
+    '</tr>';
+  }).join("");
+
+  c.innerHTML =
+    '<div class="aviso-lista"><strong>Administrador</strong> lança, apaga e gerencia tudo. ' +
+    '<strong>Operador</strong> lança vendas e compras e vê os relatórios, mas não apaga nem muda cadastros. ' +
+    'Para criar uma pessoa nova: Supabase → Authentication → Users → Add user.</div>' +
+    '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
+    '<th>Nome</th><th>E-mail</th><th>Permissão</th><th>Situação</th><th></th>' +
+    '</tr></thead><tbody>' + linhas + '</tbody></table></div></div>';
+
+  Array.prototype.forEach.call(c.querySelectorAll("[data-papel]"), function(sel){
+    sel.onchange = function(){
+      var id = sel.getAttribute("data-papel");
+      if (!confirm("Mudar a permissão deste usuário para " + sel.value + "?")){ ir("cadastros"); return; }
+      mudarPapel(id, sel.value).then(function(r){
+        if (!r.ok){ alert("Não foi possível alterar: " + r.erro); ir("cadastros"); return; }
+        flash("Permissão alterada"); ir("cadastros");
+      });
+    };
+  });
+
+  Array.prototype.forEach.call(c.querySelectorAll("[data-ativar]"), function(b){
+    b.onclick = function(){
+      var id = b.getAttribute("data-ativar");
+      var ativoAgora = b.getAttribute("data-estado") === "1";
+      ativarDesativar(id, ativoAgora).then(function(r){
+        if (!r.ok){ alert("Não foi possível alterar: " + r.erro); return; }
+        flash(ativoAgora ? "Usuário reativado" : "Usuário desativado"); ir("cadastros");
+      });
+    };
+  });
+}
+
+function cadBackup(){
+  var c = document.getElementById("corpoCad");
+  var totalReg = DB.vendas.length + DB.compras.length + DB.tanques.length + DB.combustiveis.length + DB.fornecedores.length;
+  c.innerHTML = '<div class="aviso-lista">Os dados ficam no <strong>banco de dados na nuvem</strong>, ' +
+    'não neste navegador. Todo mundo que entrar com login vê os mesmos números. ' +
+    'O backup abaixo é uma cópia de segurança para guardar fora do sistema.</div>' +
+    '<div class="grade g2">' +
+    '<div class="card" style="padding:16px"><h3 style="font-size:13.5px;margin-bottom:4px">Baixar backup</h3>' +
+      '<p class="sub" style="margin-bottom:12px">' + n0(totalReg) + ' lançamentos e cadastros · ' +
+      n0(DB.historico.length) + ' dias de histórico</p>' +
+      '<div class="acoes-form"><button class="btn" id="btnExportar">Baixar backup (.json)</button></div></div>' +
+    '<div class="card" style="padding:16px"><h3 style="font-size:13.5px;margin-bottom:4px">Sua conta</h3>' +
+      '<p class="sub" style="margin-bottom:12px">' + esc(USUARIO.nome) + ' · ' + esc(USUARIO.email) + '<br>' +
+      'Papel: <strong>' + esc(USUARIO.papel) + '</strong></p>' +
+      '<div class="acoes-form"><button class="btn sec" id="btnSairConta">Sair da conta</button></div></div>' +
+    '</div>';
+
+  document.getElementById("btnExportar").onclick = function(){
+    baixar("backup-scp-" + hojeISO() + ".json", JSON.stringify({
+      gerado_em: new Date().toISOString(),
+      versao: VERSAO,
+      combustiveis: DB.combustiveis, fornecedores: DB.fornecedores, tanques: DB.tanques,
+      vendas: DB.vendas, compras: DB.compras, historico: DB.historico, versoes: DB.versoes
+    }, null, 2));
+  };
+  document.getElementById("btnSairConta").onclick = sair;
+}
+
+/* ============================================================
+/* ============================================================
+   INICIALIZAÇÃO
+   ============================================================ */
+function mostrarApp(){
+  document.getElementById("telaLogin").hidden = true;
+  document.getElementById("telaApp").hidden = false;
+  document.getElementById("versaoRodape").textContent = VERSAO;
+  montarMenu();
+  ir("painel");
+}
+
+async function iniciar(){
+  document.getElementById("versaoLogin").textContent = VERSAO;
+
+  if (!nuvemOK()){
+    document.getElementById("erroLogin").textContent =
+      "Não foi possível carregar a biblioteca do Supabase. Verifique a conexão com a internet.";
+    document.getElementById("erroLogin").hidden = false;
+    return;
+  }
+  iniciarCliente();
+
+  document.getElementById("formLogin").onsubmit = async function(ev){
+    ev.preventDefault();
+    var erro = document.getElementById("erroLogin");
+    var btn = document.getElementById("btnEntrar");
+    erro.hidden = true;
+    btn.disabled = true;
+    btn.textContent = "Entrando…";
+    try {
+      var r = await entrar(document.getElementById("emailLogin").value.trim(), document.getElementById("senhaLogin").value);
+      if (r.error){
+        erro.textContent = "E-mail ou senha incorretos.";
+        erro.hidden = false;
+        btn.disabled = false; btn.textContent = "Entrar";
+        return;
+      }
+      await abrirSistema();
+    } catch(e){
+      erro.textContent = e.message;
+      erro.hidden = false;
+      btn.disabled = false; btn.textContent = "Entrar";
+    }
+  };
+
+  document.getElementById("btnSair").onclick = sair;
+  document.getElementById("btnSairMobile").onclick = sair;
+
+  // sessão anterior continua válida?
+  try {
+    var s = await sessaoAtual();
+    if (s.data && s.data.session){ await abrirSistema(); }
+  } catch(e){ /* sem sessão: fica no login */ }
+}
+
+async function abrirSistema(){
+  document.getElementById("carregando").hidden = false;
+  document.getElementById("formLogin").hidden = true;
+  try {
+    await carregarPerfil();
+    DB = await carregarTudo();
+    document.getElementById("quemEntrou").textContent = USUARIO.nome + " · " + USUARIO.papel;
+    mostrarApp();
+  } catch(e){
+    document.getElementById("formLogin").hidden = false;
+    var erro = document.getElementById("erroLogin");
+    erro.textContent = e.message;
+    erro.hidden = false;
+    await sairNuvem();
+  } finally {
+    document.getElementById("carregando").hidden = true;
+  }
+}
+
+function sair(){
+  sairNuvem();
+  USUARIO = null;
+  DB = null;
+  document.getElementById("telaApp").hidden = true;
+  document.getElementById("telaLogin").hidden = false;
+  document.getElementById("formLogin").hidden = false;
+  document.getElementById("erroLogin").hidden = true;
+  document.getElementById("senhaLogin").value = "";
+  document.getElementById("emailLogin").focus();
+  document.getElementById("btnEntrar").disabled = false;
+  document.getElementById("btnEntrar").textContent = "Entrar";
+}
+
+iniciar();
+</script>
+</body>
+</html>
