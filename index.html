@@ -3,7 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Auto Posto Icavel — Controle de Vendas, Compras e Estoque</title>
+<title>SCP — Sistema de Controle de Postos</title>
+<meta name="description" content="Controle de vendas, compras, carradas e estoque do Auto Posto Icavel.">
+<meta name="theme-color" content="#0f172a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SCP">
+<meta name="mobile-web-app-capable" content="yes">
 <style>
 :root{
   --azul:#0f172a; --azul2:#1f6fb2; --verde:#1a7f4b; --vermelho:#b3261e; --laranja:#e8871a;
@@ -46,6 +55,11 @@ input,select,textarea{font:inherit;color:inherit}
 .btn.perigo{background:#fff;color:var(--vermelho);border:1px solid #fecaca}
 .btn.perigo:hover{background:#fef2f2}
 .card-user{padding:14px 16px;margin-bottom:10px}
+.modal-fundo{position:fixed;inset:0;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:20px;z-index:999}
+.modal-card{background:#fff;border-radius:14px;padding:22px;max-width:420px;width:100%;box-shadow:0 20px 50px rgba(15,23,42,.3)}
+.modal-card h3{font-size:16px;margin-bottom:12px}
+.modal-passos{margin:0 0 0 18px;font-size:13px;line-height:1.75;color:#334155}
+.modal-passos li{margin-bottom:6px}
 .input-preco{width:88px;height:30px;padding:0 7px;text-align:right;border:1px solid #cbd5e1;border-radius:6px;font-size:12.5px}
 .input-preco:focus{outline:none;border-color:var(--azul2);box-shadow:0 0 0 3px rgba(31,111,178,.12)}
 .user-topo{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
@@ -196,7 +210,7 @@ tbody tr:hover{background:#f8fafc}
       </div>
     </div>
 
-    <p class="rodape-versao"><span id="versaoLogin">V 0.4.0</span> · <span id="quemEntrou"></span></p>
+    <p class="rodape-versao"><span id="versaoLogin">V 0.5.0</span> · <span id="quemEntrou"></span></p>
   </div>
 </div>
 
@@ -214,6 +228,7 @@ tbody tr:hover{background:#f8fafc}
     <nav id="menu"></nav>
     <div class="pe-lateral">
       <div class="usuario"><strong>Frank</strong><span>Administrador</span></div>
+      <button class="btn" style="width:100%;height:34px;font-size:12.5px;margin-bottom:6px" id="btnInstalarLateral">Instalar App</button>
       <button class="btn sec" style="width:100%;height:34px;font-size:12.5px" id="btnSair">Sair</button>
     </div>
   </aside>
@@ -228,7 +243,10 @@ tbody tr:hover{background:#f8fafc}
         </div>
         <div class="logo-txt"><strong style="font-size:13px">Auto Posto Icavel</strong></div>
       </div>
-      <button class="btn sec mini" id="btnSairMobile">Sair</button>
+      <div style="display:flex;gap:6px">
+        <button class="btn mini" id="btnInstalarMobile">Instalar</button>
+        <button class="btn sec mini" id="btnSairMobile">Sair</button>
+      </div>
     </div>
     <nav id="menuMobile" style="display:none;background:#fff;border-bottom:1px solid var(--linha);padding:8px 12px;flex-direction:row;overflow-x:auto"></nav>
 
@@ -474,7 +492,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.4.0";
+var VERSAO = "V 0.5.0";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -2364,6 +2382,130 @@ function cadBackup(){
 
 /* ============================================================
 /* ============================================================
+   INSTALAR O APP (PWA)
+   Windows/Mac/Android: o navegador oferece a instalação.
+   iPhone/iPad: a Apple não permite instalação por botão — só pelo
+   menu Compartilhar > Adicionar à Tela de Início. O botão detecta
+   o aparelho e mostra o caminho certo em vez de não fazer nada.
+   ============================================================ */
+var PROMPT_INSTALAR = null;
+
+function ehIOS(){
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+         (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+function ehAndroid(){
+  return /Android/i.test(navigator.userAgent);
+}
+function ehMac(){
+  return /Macintosh|Mac OS X/.test(navigator.userAgent) && !ehIOS();
+}
+function ehWindows(){
+  return /Windows/.test(navigator.userAgent);
+}
+function jaInstalado(){
+  return window.matchMedia("(display-mode: standalone)").matches ||
+         window.navigator.standalone === true;
+}
+
+window.addEventListener("beforeinstallprompt", function(ev){
+  ev.preventDefault();
+  PROMPT_INSTALAR = ev;
+  var b1 = document.getElementById("btnInstalarLateral");
+  var b2 = document.getElementById("btnInstalarMobile");
+  if (b1) b1.textContent = "Instalar App";
+  if (b2) b2.textContent = "Instalar";
+});
+
+window.addEventListener("appinstalled", function(){
+  PROMPT_INSTALAR = null;
+  var b1 = document.getElementById("btnInstalarLateral");
+  var b2 = document.getElementById("btnInstalarMobile");
+  if (b1) b1.textContent = "App instalado ✓";
+  if (b2) b2.textContent = "Instalado ✓";
+  flash("App instalado. Procure o ícone do SCP na sua tela.");
+});
+
+function mostrarComoInstalar(){
+  var titulo, passos;
+
+  if (ehIOS()){
+    titulo = "Instalar no iPhone ou iPad";
+    passos = [
+      "Abra este site no <strong>Safari</strong>. No iPhone, só o Safari instala.",
+      "Toque no botão <strong>Compartilhar</strong> (o quadrado com a flecha para cima), na barra de baixo.",
+      "Role a lista e toque em <strong>Adicionar à Tela de Início</strong>.",
+      "Confirme em <strong>Adicionar</strong>, no canto superior direito."
+    ];
+  } else if (ehAndroid()){
+    titulo = "Instalar no Android";
+    passos = [
+      "Toque no menu <strong>⋮</strong> do Chrome, no canto superior direito.",
+      "Toque em <strong>Instalar aplicativo</strong> ou <strong>Adicionar à tela inicial</strong>.",
+      "Confirme em <strong>Instalar</strong>."
+    ];
+  } else if (ehMac()){
+    titulo = "Instalar no Mac";
+    passos = [
+      "Use o <strong>Google Chrome</strong> ou o <strong>Microsoft Edge</strong>. O Safari do Mac também instala, em Arquivo &gt; Adicionar à Dock.",
+      "No Chrome, clique no ícone de <strong>instalar</strong> (um monitorzinho com flecha) na barra de endereço.",
+      "Se não aparecer, clique no menu <strong>⋮</strong> &gt; <strong>Salvar e compartilhar</strong> &gt; <strong>Instalar página como app</strong>."
+    ];
+  } else if (ehWindows()){
+    titulo = "Instalar no Windows";
+    passos = [
+      "Use o <strong>Google Chrome</strong> ou o <strong>Microsoft Edge</strong>.",
+      "No Chrome, clique no ícone de <strong>instalar</strong> na barra de endereço, à direita.",
+      "No Edge, clique no menu <strong>…</strong> &gt; <strong>Aplicativos</strong> &gt; <strong>Instalar este site como aplicativo</strong>."
+    ];
+  } else {
+    titulo = "Instalar o app";
+    passos = [
+      "Use Chrome, Edge ou Safari atualizado.",
+      "No menu do navegador, procure <strong>Instalar aplicativo</strong> ou <strong>Adicionar à tela inicial</strong>."
+    ];
+  }
+
+  var caixa = document.getElementById("caixaInstalar");
+  if (!caixa){
+    caixa = document.createElement("div");
+    caixa.id = "caixaInstalar";
+    caixa.className = "modal-fundo";
+    document.body.appendChild(caixa);
+  }
+
+  caixa.innerHTML =
+    '<div class="modal-card">' +
+      '<h3>' + titulo + '</h3>' +
+      '<ol class="modal-passos">' + passos.map(function(p){ return '<li>' + p + '</li>'; }).join("") + '</ol>' +
+      '<p class="sub" style="font-size:11.5px;margin-top:10px">Depois de instalar, o SCP abre em janela própria, ' +
+      'com ícone na área de trabalho e sem a barra do navegador.</p>' +
+      '<div class="acoes-form" style="margin-top:14px"><button class="btn" id="btnFecharModal">Entendi</button></div>' +
+    '</div>';
+  caixa.hidden = false;
+  document.getElementById("btnFecharModal").onclick = function(){ caixa.hidden = true; };
+  caixa.onclick = function(ev){ if (ev.target === caixa) caixa.hidden = true; };
+}
+
+async function acionarInstalacao(){
+  if (jaInstalado()){
+    alert("O SCP já está instalado neste aparelho. Procure o ícone dele na tela inicial ou na área de trabalho.");
+    return;
+  }
+  if (PROMPT_INSTALAR){
+    PROMPT_INSTALAR.prompt();
+    var escolha = await PROMPT_INSTALAR.userChoice;
+    PROMPT_INSTALAR = null;
+    if (escolha && escolha.outcome === "accepted"){
+      flash("Instalando o SCP…");
+    }
+    return;
+  }
+  // sem prompt disponível (iPhone sempre cai aqui): mostra o caminho
+  mostrarComoInstalar();
+}
+
+/* ============================================================
    INICIALIZAÇÃO
    ============================================================ */
 function mostrarApp(){
@@ -2410,6 +2552,27 @@ async function iniciar(){
 
   document.getElementById("btnSair").onclick = sair;
   document.getElementById("btnSairMobile").onclick = sair;
+
+  var bi1 = document.getElementById("btnInstalarLateral");
+  var bi2 = document.getElementById("btnInstalarMobile");
+  if (bi1) bi1.onclick = acionarInstalacao;
+  if (bi2) bi2.onclick = acionarInstalacao;
+  if (jaInstalado()){
+    if (bi1) bi1.textContent = "App instalado ✓";
+    if (bi2) bi2.textContent = "Instalado ✓";
+  }
+
+  // service worker: torna o app instalável e guarda os arquivos
+  if ("serviceWorker" in navigator && location.protocol !== "file:"){
+    navigator.serviceWorker.register("sw.js").catch(function(e){
+      console.warn("Service worker não registrou:", e.message);
+    });
+  } else if (location.protocol === "file:"){
+    if (bi1) bi1.onclick = function(){
+      alert("Para instalar, abra o SCP pelo endereço publicado (frankgurgel-bot.github.io/SCP). " +
+            "Aberto como arquivo no computador, o navegador não permite instalar.");
+    };
+  }
 
   // sessão anterior continua válida?
   try {
