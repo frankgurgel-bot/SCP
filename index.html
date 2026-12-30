@@ -582,7 +582,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.0.3";
+var VERSAO = "V 0.0.4";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -1620,7 +1620,7 @@ function telaImportar(host){
   host.innerHTML = html;
 
   // ---------- estados da importação em andamento ----------
-  var ITENS_NOVOS = [];
+  window.ITENS_NOVOS = window.ITENS_NOVOS || [];
 
   function desenharItens(){
     var tb = document.getElementById("tbImpItens");
@@ -1766,7 +1766,7 @@ function telaImportar(host){
        - fornecedor/UF/cidade vinham fixos da nota anterior:
          o formulário é LIMPO antes de cada leitura.
      ============================================================ */
-  function preencherDoTexto(texto){
+  window.preencherDoTexto = function(texto){
     var f = document.getElementById("fImport");
     if (!f) return;
 
@@ -1775,7 +1775,7 @@ function telaImportar(host){
      "cidade_carregamento","uf_carregamento","chave_acesso"].forEach(function(campo){
       if (f[campo]) f[campo].value = "";
     });
-    ITENS_NOVOS.length = 0;
+    window.ITENS_NOVOS.length = 0;
 
     var t = (" " + texto + " ").replace(/\s+/g, " ");
     var aviso = "";
@@ -1881,7 +1881,7 @@ function telaImportar(host){
     desenharItens();
 
     if (aviso) flash(aviso);
-  }
+  };
 
   /* Produtos da nota.
 
@@ -1947,10 +1947,10 @@ function telaImportar(host){
   }
 
   function pushItem(desc, qtd, preco){
-    for (var i = 0; i < ITENS_NOVOS.length; i++){
-      if (ITENS_NOVOS[i].quantidade === qtd && ITENS_NOVOS[i].preco_unitario === preco) return;
+    for (var i = 0; i < window.ITENS_NOVOS.length; i++){
+      if (window.ITENS_NOVOS[i].quantidade === qtd && window.ITENS_NOVOS[i].preco_unitario === preco) return;
     }
-    ITENS_NOVOS.push({
+    window.ITENS_NOVOS.push({
       descricao: desc,
       combustivel_id: adivinharCombustivel(desc),
       quantidade: qtd,
@@ -2016,6 +2016,70 @@ function telaImportar(host){
   });
 }
 
+/* Linha de produto usada na correção da nota importada. */
+function linhaItemEdicao(i, k){
+  return '<tr data-k="' + k + '">' +
+    '<td class="td-cod">' + badgeCod(codDoItem(i)) + '</td>' +
+    '<td><select class="inp-ed" data-campo="combustivel_id" style="width:100%">' +
+      DB.combustiveis.map(function(c){
+        return '<option value="' + c.id + '"' + (c.id === i.combustivel_id ? ' selected' : '') + '>' + esc(c.nome) + '</option>';
+      }).join("") + '</select></td>' +
+    '<td class="num"><input class="inp-ed num-campo" data-campo="quantidade" inputmode="decimal" value="' + n2(i.quantidade) + '" style="width:100px;text-align:right"></td>' +
+    '<td class="num"><input class="inp-ed num-campo" data-campo="preco_unitario" inputmode="decimal" value="' + n2(i.preco_unitario) + '" style="width:90px;text-align:right"></td>' +
+    '<td class="num"><button class="btn perigo mini" data-tirar="' + k + '">Tirar</button></td>' +
+  '</tr>';
+}
+
+/* ---------- reler o PDF direto na tela de edição ----------
+   Reaproveita a mesma leitura da importação, mas preenche os campos
+   da janela de correção em vez do formulário de uma nota nova. */
+function lerTextoNaEdicao(texto){
+  // usa a leitura da própria tela de importação (telaImportar), que
+  // é quem conhece as regras. Ela escreve no formulário #fImport.
+  if (typeof window.preencherDoTexto !== "function"){
+    throw new Error("A tela de importação não está montada. Abra o menu Importar NF e tente de novo.");
+  }
+  window.preencherDoTexto(texto);
+
+  var fImp = document.getElementById("fImport");
+  var campos = ["numero","serie","data_compra","emitente_nome","emitente_cnpj",
+                "cidade_carregamento","uf_carregamento","chave_acesso"];
+  var lidos = {};
+  campos.forEach(function(c){ lidos[c] = fImp && fImp[c] ? fImp[c].value : ""; });
+
+  // produtos lidos (a leitura preenche ITENS_NOVOS)
+  var itensLidos = (window.ITENS_NOVOS || []).slice();
+  var i = document.getElementById("tbImpItens");
+  if (i) i.innerHTML = "";              // limpa a prévia, não é dela que estamos usando
+  if (window.ITENS_NOVOS) window.ITENS_NOVOS.length = 0;
+
+  // cabeçalho
+  var f = document.getElementById("fEdImp");
+  if (f){
+    campos.forEach(function(c){
+      if (lidos[c] && f[c]) f[c].value = lidos[c];
+    });
+  }
+
+  // produtos
+  var tb = document.getElementById("tbEdItens");
+  if (tb && itensLidos.length){
+    tb.innerHTML = "";
+    itensLidos.forEach(function(it, k){
+      var kk = "r" + k + "_" + Date.now();
+      tb.insertAdjacentHTML("beforeend", linhaItemEdicao(it, kk));
+      var tr = tb.querySelector('[data-k="' + kk + '"]');
+      var sel = tr.querySelector('[data-campo="combustivel_id"]');
+      sel.onchange = function(){
+        var td = sel.closest("tr").querySelector(".td-cod");
+        if (td) td.innerHTML = badgeCod(codDoCombustivel(sel.value));
+      };
+      var bt = tr.querySelector("[data-tirar]");
+      if (bt) bt.onclick = function(){ tr.remove(); };
+    });
+  }
+}
+
 /* ---------- editar uma nota importada (antes de aceitar) ---------- */
 async function editarImportacao(id){
   var imp = DB.importacoes.filter(function(x){ return x.id === id; })[0];
@@ -2034,18 +2098,7 @@ async function editarImportacao(id){
     document.body.appendChild(caixa);
   }
 
-  function linhaItem(i, k){
-    return '<tr data-k="' + k + '">' +
-      '<td class="td-cod">' + badgeCod(codDoItem(i)) + '</td>' +
-      '<td><select class="inp-ed" data-campo="combustivel_id" style="width:100%">' +
-        DB.combustiveis.map(function(c){
-          return '<option value="' + c.id + '"' + (c.id === i.combustivel_id ? ' selected' : '') + '>' + esc(c.nome) + '</option>';
-        }).join("") + '</select></td>' +
-      '<td class="num"><input class="inp-ed num-campo" data-campo="quantidade" inputmode="decimal" value="' + n2(i.quantidade) + '" style="width:100px;text-align:right"></td>' +
-      '<td class="num"><input class="inp-ed num-campo" data-campo="preco_unitario" inputmode="decimal" value="' + n2(i.preco_unitario) + '" style="width:90px;text-align:right"></td>' +
-      '<td class="num"><button class="btn perigo mini" data-tirar="' + k + '">Tirar</button></td>' +
-    '</tr>';
-  }
+  function linhaItem(i, k){ return linhaItemEdicao(i, k); }
 
   caixa.innerHTML =
     '<div class="modal-card" style="max-width:900px">' +
@@ -2088,6 +2141,7 @@ async function editarImportacao(id){
 
       '<div class="acoes-form" style="margin-top:16px">' +
         '<button class="btn" id="btnSalvarEdImp">Salvar correção</button>' +
+        (imp.arquivo_path ? '<button class="btn sec" id="btnRelerPDF">Reler o PDF desta nota</button>' : '') +
         '<button class="btn sec" id="btnFecharEdImp">Cancelar</button>' +
       '</div>' +
     '</div>';
@@ -2130,6 +2184,35 @@ async function editarImportacao(id){
       ev2.target.closest("tr").remove();
     };
     f.reset();
+  };
+
+  // reler o PDF anexado e preencher de novo os campos
+  var br2 = document.getElementById("btnRelerPDF");
+  if (br2) br2.onclick = async function(){
+    var btn = br2;
+    btn.disabled = true; btn.textContent = "Lendo o PDF…";
+    try {
+      var link = await linkDoPDF(imp.arquivo_path);
+      if (!link) throw new Error("O PDF desta nota não foi encontrado no armazenamento.");
+
+      var resp = await fetch(link);
+      var buf = await resp.arrayBuffer();
+      var pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf), disableWorker: true }).promise;
+
+      var texto = "";
+      for (var np = 1; np <= pdf.numPages; np++){
+        var pg = await pdf.getPage(np);
+        var cont = await pg.getTextContent();
+        texto += montarTextoPorPosicao(cont.items) + "\n";
+      }
+
+      lerTextoNaEdicao(texto);
+
+      flash("PDF relido. Confira os campos antes de salvar.");
+    } catch(e){
+      alert("Não foi possível reler o PDF:\n\n" + e.message);
+    }
+    btn.disabled = false; btn.textContent = "Reler o PDF desta nota";
   };
 
   // salvar
