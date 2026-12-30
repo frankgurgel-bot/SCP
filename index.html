@@ -60,6 +60,7 @@ input,select,textarea{font:inherit;color:inherit}
 .modal-card h3{font-size:16px;margin-bottom:12px}
 .modal-passos{margin:0 0 0 18px;font-size:13px;line-height:1.75;color:#334155}
 .modal-passos li{margin-bottom:6px}
+.badge-cod{display:inline-block;padding:2px 7px;border-radius:5px;background:#0f172a;color:#fff;font-size:10.5px;font-weight:700;letter-spacing:.4px}
 .input-medicao{height:32px;padding:0 8px;text-align:right;border:1px solid #cbd5e1;border-radius:6px;font-size:13px}
 .input-medicao:focus{outline:none;border-color:var(--azul2);box-shadow:0 0 0 3px rgba(31,111,178,.12)}
 .input-preco{width:88px;height:30px;padding:0 7px;text-align:right;border:1px solid #cbd5e1;border-radius:6px;font-size:12.5px}
@@ -573,7 +574,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.7.1";
+var VERSAO = "V 0.7.3";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -672,6 +673,7 @@ function parseHistorico(){
   return out.sort(function(a,b){ return a.data < b.data ? -1 : 1; });
 }
 
+var SVGNS = "http://www.w3.org/2000/svg";
 function el(tag, attrs, texto){
   var e = document.createElementNS(SVGNS, tag);
   if (attrs) for (var k in attrs) e.setAttribute(k, attrs[k]);
@@ -1346,7 +1348,7 @@ function telaCompras(host){
     '<p class="sub">Valor acumulado</p><div id="g-forn"></div></div>';
 
   html += '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
-    '<th>Data</th><th>Posto</th><th>Fornecedor</th><th>Combustível</th>' +
+    '<th>Data</th><th>Posto</th><th>Fornecedor</th><th>Cód.</th><th>Combustível</th>' +
     '<th class="num">Litros</th><th class="num">Custo/L</th><th class="num">Total</th><th>NF</th><th></th>' +
     '</tr></thead><tbody id="tbCompras"></tbody></table></div></div>';
 
@@ -1371,13 +1373,14 @@ function telaCompras(host){
   var lista = DB.compras.slice().sort(function(a,b){ return a.data < b.data ? 1 : -1; });
   var tb = document.getElementById("tbCompras");
   if (!lista.length){
-    tb.innerHTML = '<tr class="vazio-linha"><td colspan="9">Nenhuma compra lançada ainda.</td></tr>';
+    tb.innerHTML = '<tr class="vazio-linha"><td colspan="10">Nenhuma compra lançada ainda.</td></tr>';
   } else {
     tb.innerHTML = lista.map(function(c){
       return '<tr>' +
         '<td>' + dataBR(c.data) + '</td>' +
         '<td>' + esc(c.posto) + '</td>' +
         '<td>' + esc(fornNome(c.fornecedor_id)) + '</td>' +
+        '<td>' + badgeCod(c.codigo_produto || codProduto(c.descricao_produto)) + '</td>' +
         '<td class="negrito">' + esc(combNome(c.combustivel_id)) + '</td>' +
         '<td class="num">' + n2(c.litros) + '</td>' +
         '<td class="num">' + brl(c.preco_litro) + '</td>' +
@@ -1417,6 +1420,36 @@ function telaCompras(host){
    ou recusa. Ao aceitar, informa a data do descarregamento e o
    estoque é abastecido.
    ============================================================ */
+/* ============================================================
+   CÓDIGO CURTO DO PRODUTO DA NOTA
+   Regra do dono (30/12/2026): Gasolina tipo C -> GC,
+   Gasolina Aditivada -> GA, S10 -> S10.
+   A ordem importa: "GASOLINA ADITIVADA" contém "GASOLINA",
+   então ADITIV tem de ser checado antes, senão viraria GC.
+   O banco calcula igual (função codigo_produto); aqui é só
+   para mostrar na tela antes de gravar.
+   ============================================================ */
+function codProduto(descricao){
+  var d = String(descricao || "").toUpperCase();
+  if (!d.trim()) return "";
+  if (d.indexOf("ADITIV") >= 0) return "GA";
+  if (d.indexOf("S10") >= 0) return "S10";
+  if (d.indexOf("S500") >= 0) return "S500";
+  if (d.indexOf("ETANOL") >= 0 || d.indexOf("ALCOOL") >= 0) return "ET";
+  if (d.indexOf("ARLA") >= 0) return "ARLA";
+  if (d.indexOf("GASOLINA") >= 0 || d.indexOf("GC") >= 0) return "GC";
+  if (d.indexOf("DIESEL") >= 0) return "DS";
+  return "";
+}
+function codDoItem(i){
+  return i.codigo_produto || codProduto(i.descricao);
+}
+function badgeCod(cod){
+  return cod
+    ? '<span class="badge-cod">' + esc(cod) + '</span>'
+    : '<span class="sub" style="font-size:11px">—</span>';
+}
+
 function itensDaImportacao(id){
   return (DB.imp_itens || []).filter(function(i){ return i.importacao_id === id; });
 }
@@ -1462,7 +1495,7 @@ function telaImportar(host){
       '</form>' +
       '<h4 style="font-size:12.5px;margin:16px 0 8px">Produtos da nota</h4>' +
       '<div class="tabela-wrap"><table><thead><tr>' +
-        '<th>Descrição na nota</th><th>Produto</th><th class="num">Qtd (L)</th><th class="num">R$/L</th><th class="num">Total</th><th></th>' +
+        '<th>Descrição na nota</th><th>Cód.</th><th>Produto</th><th class="num">Qtd (L)</th><th class="num">R$/L</th><th class="num">Total</th><th></th>' +
       '</tr></thead><tbody id="tbImpItens"></tbody></table></div>' +
       '<form class="form-linha" id="fAddItem" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--linha)">' +
         '<div class="campo" style="flex:1.2"><label>Descrição</label><input name="descricao" placeholder="ONU 3475 GASOLINA TIPO C"></div>' +
@@ -1493,7 +1526,9 @@ function telaImportar(host){
       '<td class="num">' + lit(litros) + '</td>' +
       '<td><span class="badge-papel" style="background:' + fundo + ';color:' + cor + '">' + esc(i.status) + '</span></td>' +
       '<td>' + (podeConferir && i.status === "pendente"
-        ? '<button class="btn mini" data-conferir="' + i.id + '">Conferir</button>'
+        ? '<button class="btn mini" data-conferir="' + i.id + '">Conferir</button>' +
+          '<button class="btn sec mini" data-editar-imp="' + i.id + '">Editar</button>' +
+          '<button class="btn perigo mini" data-apagar-imp="' + i.id + '">Apagar</button>'
         : '<button class="btn sec mini" data-ver="' + i.id + '">Ver</button>') + '</td>' +
     '</tr>';
   }).join("") : '<tr class="vazio-linha"><td colspan="7">Nenhuma nota importada ainda.</td></tr>';
@@ -1516,13 +1551,14 @@ function telaImportar(host){
     tb.innerHTML = ITENS_NOVOS.length ? ITENS_NOVOS.map(function(it, ix){
       return '<tr>' +
         '<td style="white-space:normal;font-size:12px">' + esc(it.descricao || "—") + '</td>' +
+        '<td>' + badgeCod(codProduto(it.descricao)) + '</td>' +
         '<td class="negrito">' + esc(combNome(it.combustivel_id)) + '</td>' +
         '<td class="num">' + n2(it.quantidade) + '</td>' +
         '<td class="num">' + brl(it.preco_unitario) + '</td>' +
         '<td class="num negrito">' + brl(it.quantidade * it.preco_unitario) + '</td>' +
         '<td><button class="btn perigo mini" data-remover="' + ix + '">×</button></td>' +
       '</tr>';
-    }).join("") : '<tr class="vazio-linha"><td colspan="6">Nenhum produto. Adicione abaixo ou envie o PDF para o sistema tentar ler.</td></tr>';
+    }).join("") : '<tr class="vazio-linha"><td colspan="7">Nenhum produto. Adicione abaixo ou envie o PDF para o sistema tentar ler.</td></tr>';
 
     Array.prototype.forEach.call(tb.querySelectorAll("[data-remover]"), function(b){
       b.onclick = function(){ ITENS_NOVOS.splice(Number(b.getAttribute("data-remover")), 1); desenharItens(); };
@@ -1624,6 +1660,7 @@ function telaImportar(host){
           importacao_id: id,
           combustivel_id: it.combustivel_id,
           descricao: it.descricao || null,
+          codigo_produto: codProduto(it.descricao) || null,
           quantidade: it.quantidade,
           preco_unitario: it.preco_unitario,
           valor_total: 0
@@ -1706,6 +1743,197 @@ function telaImportar(host){
   Array.prototype.forEach.call(host.querySelectorAll("[data-ver]"), function(b){
     b.onclick = function(){ abrirConferencia(b.getAttribute("data-ver")); };
   });
+  Array.prototype.forEach.call(host.querySelectorAll("[data-editar-imp]"), function(b){
+    b.onclick = function(){ editarImportacao(b.getAttribute("data-editar-imp")); };
+  });
+  Array.prototype.forEach.call(host.querySelectorAll("[data-apagar-imp]"), function(b){
+    b.onclick = function(){
+      var id = b.getAttribute("data-apagar-imp");
+      if (!confirm("Apagar esta nota importada e todos os produtos dela?\n\nA nota NÃO entrou no estoque ainda, então nada é perdido no estoque.")) return;
+      (async function(){
+        await excluir("importacoes_nf_itens", { importacao_id: id });
+        var r = await excluir("importacoes_nf", id);
+        if (!r.ok){ alert("Não foi possível apagar:\n\n" + r.erro); return; }
+        await recarregar();
+        flash("Nota importada apagada.");
+        ir("importar");
+      })();
+    };
+  });
+}
+
+/* ---------- editar uma nota importada (antes de aceitar) ---------- */
+async function editarImportacao(id){
+  var imp = DB.importacoes.filter(function(x){ return x.id === id; })[0];
+  if (!imp) return;
+  if (imp.status !== "pendente"){
+    alert("Só dá para editar nota que ainda está pendente.\n\nEsta está " + imp.status + ".");
+    return;
+  }
+  var itens = itensDaImportacao(id);
+
+  var caixa = document.getElementById("caixaEditarImp");
+  if (!caixa){
+    caixa = document.createElement("div");
+    caixa.id = "caixaEditarImp";
+    caixa.className = "modal-fundo";
+    document.body.appendChild(caixa);
+  }
+
+  function linhaItem(i, k){
+    return '<tr data-k="' + k + '">' +
+      '<td><input class="inp-ed" data-campo="descricao" value="' + esc(i.descricao || "") + '" style="width:100%"></td>' +
+      '<td class="td-cod">' + badgeCod(codDoItem(i)) + '</td>' +
+      '<td><select class="inp-ed" data-campo="combustivel_id" style="width:100%">' +
+        DB.combustiveis.map(function(c){
+          return '<option value="' + c.id + '"' + (c.id === i.combustivel_id ? ' selected' : '') + '>' + esc(c.nome) + '</option>';
+        }).join("") + '</select></td>' +
+      '<td class="num"><input class="inp-ed num-campo" data-campo="quantidade" inputmode="decimal" value="' + n2(i.quantidade) + '" style="width:100px;text-align:right"></td>' +
+      '<td class="num"><input class="inp-ed num-campo" data-campo="preco_unitario" inputmode="decimal" value="' + n2(i.preco_unitario) + '" style="width:90px;text-align:right"></td>' +
+      '<td class="num"><button class="btn perigo mini" data-tirar="' + k + '">Tirar</button></td>' +
+    '</tr>';
+  }
+
+  caixa.innerHTML =
+    '<div class="modal-card" style="max-width:900px">' +
+      '<h3>Corrigir a nota importada</h3>' +
+      '<p class="sub" style="margin-bottom:12px">Corrija o que a leitura errou antes de conferir e aceitar. ' +
+        'Nada entrou no estoque ainda — só entra quando você aceitar.</p>' +
+
+      '<form id="fEdImp" class="form-linha">' +
+        '<div class="campo"><label>Data da compra</label><input name="data_compra" type="date" value="' + esc(imp.data_compra || "") + '"></div>' +
+        '<div class="campo"><label>Número da NF</label><input name="numero" value="' + esc(imp.numero || "") + '"></div>' +
+        '<div class="campo"><label>Série</label><input name="serie" value="' + esc(imp.serie || "") + '" style="max-width:80px"></div>' +
+        '<div class="campo" style="flex:1.4"><label>Fornecedor</label><input name="emitente_nome" value="' + esc(imp.emitente_nome || "") + '"></div>' +
+        '<div class="campo"><label>CNPJ do fornecedor</label><input name="emitente_cnpj" value="' + esc(imp.emitente_cnpj || "") + '"></div>' +
+        '<div class="campo"><label>Cidade do carregamento</label><input name="cidade_carregamento" value="' + esc(imp.cidade_carregamento || "") + '"></div>' +
+        '<div class="campo"><label>UF</label><input name="uf_carregamento" maxlength="2" value="' + esc(imp.uf_carregamento || "") + '" style="max-width:70px"></div>' +
+        '<div class="campo"><label>Posto de destino</label><select name="posto">' +
+          DB.postos.map(function(p){
+            return '<option' + (p.nome === imp.posto ? ' selected' : '') + '>' + esc(p.nome) + '</option>';
+          }).join("") + '</select></div>' +
+        '<div class="campo"><label>Caminhão</label><select name="caminhao_id"><option value="">—</option>' +
+          DB.caminhoes.map(function(c){
+            return '<option value="' + c.id + '"' + (c.id === imp.caminhao_id ? ' selected' : '') + '>' + esc(c.nome) + '</option>';
+          }).join("") + '</select></div>' +
+        '<div class="campo" style="flex:2"><label>Chave de acesso</label><input name="chave_acesso" inputmode="numeric" value="' + esc(imp.chave_acesso || "") + '"></div>' +
+      '</form>' +
+
+      '<h4 style="font-size:12.5px;margin:16px 0 8px">Produtos da nota</h4>' +
+      '<div class="tabela-wrap"><table><thead><tr>' +
+        '<th>Descrição na nota</th><th>Cód.</th><th>Produto</th><th class="num">Qtd (L)</th><th class="num">R$/L</th><th></th>' +
+      '</tr></thead><tbody id="tbEdItens">' + itens.map(linhaItem).join("") + '</tbody></table></div>' +
+
+      '<form class="form-linha" id="fAddEd" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--linha)">' +
+        '<div class="campo" style="flex:1.4"><label>Descrição</label><input name="descricao" placeholder="ONU 3475 GASOLINA TIPO C"></div>' +
+        '<div class="campo"><label>Produto</label><select name="combustivel_id">' +
+          DB.combustiveis.map(function(c){ return '<option value="' + c.id + '">' + esc(c.nome) + '</option>'; }).join("") +
+        '</select></div>' +
+        '<div class="campo"><label>Qtd (L)</label><input name="quantidade" inputmode="decimal" style="max-width:110px"></div>' +
+        '<div class="campo"><label>R$/L</label><input name="preco_unitario" inputmode="decimal" style="max-width:100px"></div>' +
+        '<div class="campo" style="flex:0"><label>&nbsp;</label><button class="btn sec" type="submit">Adicionar produto</button></div>' +
+      '</form>' +
+
+      '<div class="acoes-form" style="margin-top:16px">' +
+        '<button class="btn" id="btnSalvarEdImp">Salvar correção</button>' +
+        '<button class="btn sec" id="btnFecharEdImp">Cancelar</button>' +
+      '</div>' +
+    '</div>';
+
+  caixa.hidden = false;
+  caixa.style.display = "flex";
+  caixa.onclick = function(ev){ if (ev.target === caixa) caixa.hidden = true; };
+  document.getElementById("btnFecharEdImp").onclick = function(){ caixa.hidden = true; };
+
+  // o código do produto se atualiza enquanto digita a descrição
+  caixa.querySelectorAll('#tbEdItens [data-campo="descricao"]').forEach(function(inp){
+    inp.oninput = function(){
+      var td = inp.closest("tr").querySelector(".td-cod");
+      if (td) td.innerHTML = badgeCod(codProduto(inp.value));
+    };
+  });
+
+  // tirar produto
+  caixa.querySelectorAll("[data-tirar]").forEach(function(b){
+    b.onclick = function(){
+      b.closest("tr").remove();
+    };
+  });
+
+  // adicionar produto
+  document.getElementById("fAddEd").onsubmit = function(ev){
+    ev.preventDefault();
+    var f = ev.target;
+    var q = toNum(f.quantidade.value);
+    var pr = toNum(f.preco_unitario.value);
+    if (!q || q <= 0 || !pr || pr <= 0){ alert("Informe litros e preço maiores que zero."); return; }
+    var k = "n" + Date.now();
+    var tb = document.getElementById("tbEdItens");
+    tb.insertAdjacentHTML("beforeend", linhaItem({
+      descricao: f.descricao.value.trim(),
+      combustivel_id: f.combustivel_id.value,
+      quantidade: q, preco_unitario: pr
+    }, k));
+    tb.querySelector('[data-k="' + k + '"] [data-tirar]').onclick = function(ev2){
+      ev2.target.closest("tr").remove();
+    };
+    f.reset();
+  };
+
+  // salvar
+  document.getElementById("btnSalvarEdImp").onclick = async function(){
+    var btn = this;
+    btn.disabled = true; btn.textContent = "Salvando…";
+
+    var f = document.getElementById("fEdImp");
+    var r1 = await alterar("importacoes_nf", id, {
+      data_compra: f.data_compra.value || null,
+      numero: f.numero.value.trim() || null,
+      serie: f.serie.value.trim() || null,
+      emitente_nome: f.emitente_nome.value.trim() || null,
+      emitente_cnpj: f.emitente_cnpj.value.trim() || null,
+      cidade_carregamento: f.cidade_carregamento.value.trim() || null,
+      uf_carregamento: f.uf_carregamento.value.trim().toUpperCase() || null,
+      posto: f.posto.value,
+      caminhao_id: f.caminhao_id.value || null,
+      chave_acesso: f.chave_acesso.value.replace(/\D/g, "") || null
+    });
+    if (!r1.ok){ alert("Não foi possível salvar o cabeçalho:\n\n" + r1.erro); btn.disabled = false; btn.textContent = "Salvar correção"; return; }
+
+    // apaga os itens e grava os da tela (mais simples e seguro que casar um a um)
+    var tipos = {};
+    DB.combustiveis.forEach(function(c){ tipos[c.nome] = c.id; });
+    await excluir("importacoes_nf_itens", { importacao_id: id });
+
+    var linhas = document.querySelectorAll("#tbEdItens tr");
+    var total = 0;
+    for (var k = 0; k < linhas.length; k++){
+      var tr = linhas[k];
+      var desc = tr.querySelector('[data-campo="descricao"]').value.trim();
+      var comb = tr.querySelector('[data-campo="combustivel_id"]').value;
+      var q = toNum(tr.querySelector('[data-campo="quantidade"]').value);
+      var pr = toNum(tr.querySelector('[data-campo="preco_unitario"]').value);
+      if (!q || q <= 0 || !pr || pr <= 0) continue;
+      total += q * pr;
+      var ri = await inserir("importacoes_nf_itens", {
+        importacao_id: id,
+        combustivel_id: comb || null,
+        descricao: desc || null,
+        codigo_produto: codProduto(desc) || null,
+        quantidade: q,
+        preco_unitario: pr,
+        valor_total: 0
+      });
+      if (!ri.ok){ alert("Erro ao gravar produto:\n\n" + ri.erro); btn.disabled = false; btn.textContent = "Salvar correção"; return; }
+    }
+
+    await alterar("importacoes_nf", id, { valor_total_nota: total });
+
+    caixa.hidden = true;
+    await recarregar();
+    flash("Nota corrigida. Confira os dados e aceite.");
+    ir("importar");
+  };
 }
 
 /* ---------- janela de conferência ---------- */
@@ -1727,7 +1955,8 @@ async function abrirConferencia(id){
   }
 
   var linhas = itens.map(function(i){
-    return '<tr><td>' + esc(i.descricao || "—") + '</td><td class="negrito">' + esc(combNome(i.combustivel_id)) + '</td>' +
+    return '<tr><td>' + esc(i.descricao || "—") + '</td><td>' + badgeCod(codDoItem(i)) + '</td>' +
+      '<td class="negrito">' + esc(combNome(i.combustivel_id)) + '</td>' +
       '<td class="num">' + n2(i.quantidade) + '</td><td class="num">' + brl(i.preco_unitario) + '</td>' +
       '<td class="num negrito">' + brl(i.valor_total) + '</td></tr>';
   }).join("");
@@ -1742,11 +1971,31 @@ async function abrirConferencia(id){
         ' · compra em ' + dataBR(imp.data_compra) +
         (imp.cidade_carregamento ? ' · carregado em ' + esc(imp.cidade_carregamento) : '') + '</p>' +
 
-      '<div class="tabela-wrap"><table><thead><tr><th>Descrição</th><th>Produto</th>' +
+      '<div class="tabela-wrap"><table><thead><tr><th>Descrição</th><th>Cód.</th><th>Produto</th>' +
       '<th class="num">Qtd (L)</th><th class="num">R$/L</th><th class="num">Total</th></tr></thead>' +
-      '<tbody>' + (linhas || '<tr class="vazio-linha"><td colspan="5">Sem produtos.</td></tr>') + '</tbody></table></div>' +
+      '<tbody>' + (linhas || '<tr class="vazio-linha"><td colspan="6">Sem produtos.</td></tr>') + '</tbody></table></div>' +
 
       '<p style="margin-top:10px;font-size:13px"><strong>' + lit(litros) + '</strong> · ' + brl(valor) + '</p>' +
+      (function(){
+        var c = DB.caminhoes.filter(function(x){ return x.id === imp.caminhao_id; })[0];
+        if (!c || !pendente) return '';
+        var cap = Number(c.capacidade_litros);
+        var d = cap - litros;
+        if (Math.abs(d) < 0.01){
+          return '<div class="aviso-lista" style="margin-top:10px;border-color:#bbf7d0;background:#f0fdf4">' +
+            'Fecha exatamente os ' + lit(cap) + ' do ' + esc(c.nome) + '.' +
+            (pendente && podeConferir ? ' Depois de aceitar, use <strong>Fechar carrada</strong> na aba Carradas.' : '') +
+            '</div>';
+        }
+        if (d > 0){
+          return '<div class="aviso-lista" style="margin-top:10px;border-color:#fde68a">' +
+            'Faltam ' + lit(d) + ' para fechar os ' + lit(cap) + ' do ' + esc(c.nome) + '. ' +
+            'A carrada pode receber outras notas do mesmo dia antes de fechar.</div>';
+        }
+        return '<div class="aviso-lista" style="margin-top:10px;border-color:#fecaca">' +
+          'Passou ' + lit(-d) + ' da capacidade de ' + lit(cap) + ' do ' + esc(c.nome) +
+          '. O banco vai recusar.</div>';
+      })() +
 
       (imp.status === "aceita"
         ? '<div class="aviso-lista" style="margin-top:12px">Aceita em ' + dataBR(imp.data_descarga) +
@@ -1766,6 +2015,13 @@ async function abrirConferencia(id){
             '<select id="selPostoImp">' + DB.postos.map(function(p){
               return '<option' + (p.nome === imp.posto ? ' selected' : '') + '>' + esc(p.nome) + '</option>';
             }).join("") + '</select></div>' +
+            '<div class="campo" style="margin-top:10px"><label>Caminhão que descarregou ' +
+              '<span style="font-weight:400;color:#94a3b8">(fecha a conta dos 23.000 L)</span></label>' +
+            '<select id="selCaminhaoImp"><option value="">— não informar —</option>' +
+              DB.caminhoes.map(function(c){
+                return '<option value="' + c.id + '"' + (c.id === imp.caminhao_id ? ' selected' : '') + '>' +
+                  esc(c.nome) + ' · ' + lit(c.capacidade_litros) + '</option>';
+              }).join("") + '</select></div>' +
             '<div class="acoes-form" style="margin-top:14px">' +
               '<button class="btn" id="btnAceitarImp">Aceitar e dar entrada</button>' +
               '<button class="btn perigo" id="btnRecusarImp">Recusar</button>' +
@@ -1786,6 +2042,11 @@ async function abrirConferencia(id){
     if (!desc){ alert("Informe a data do descarregamento."); return; }
     if (!confirm("Aceitar esta nota e dar entrada de " + lit(litros) + " no estoque em " + dataBR(desc) + "?")) return;
     ba.disabled = true; ba.textContent = "Aceitando…";
+    var camImp = (document.getElementById("selCaminhaoImp") || {}).value || null;
+    if (camImp !== imp.caminhao_id){
+      var rc = await alterar("importacoes_nf", id, { caminhao_id: camImp });
+      if (!rc.ok){ alert("Não foi possível gravar o caminhão:\n\n" + rc.erro); ba.disabled = false; ba.textContent = "Aceitar e dar entrada"; return; }
+    }
     var r = await aceitarImportacao(id, desc, document.getElementById("selPostoImp").value);
     if (!r.ok){ alert("Não foi possível aceitar:\n\n" + r.erro); ba.disabled = false; ba.textContent = "Aceitar e dar entrada"; return; }
     caixa.hidden = true;
@@ -2171,10 +2432,11 @@ function telaCarradaDetalhe(host, id){
 
     if (itens.length){
       html += '<div class="tabela-wrap" style="margin-top:10px"><table><thead><tr>' +
-        '<th>Produto</th><th>Descrição na nota</th><th class="num">Qtd (L)</th>' +
+        '<th>Cód.</th><th>Produto</th><th>Descrição na nota</th><th class="num">Qtd (L)</th>' +
         '<th class="num">R$/L</th><th class="num">Total</th>' + (pode ? '<th></th>' : '') +
         '</tr></thead><tbody>' + itens.map(function(i){
           return '<tr>' +
+            '<td>' + badgeCod(codDoItem(i)) + '</td>' +
             '<td class="negrito">' + esc(combNome(i.combustivel_id)) + '</td>' +
             '<td style="white-space:normal;font-size:12px">' + esc(i.descricao || "—") + '</td>' +
             '<td class="num">' + n2(i.quantidade) + '</td>' +
