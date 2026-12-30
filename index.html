@@ -215,7 +215,7 @@ tbody tr:hover{background:#f8fafc}
       </div>
     </div>
 
-    <p class="rodape-versao"><span id="versaoLogin">V 0.0.6</span> · <span id="quemEntrou"></span></p>
+    <p class="rodape-versao"><span id="versaoLogin">V 0.0.7</span> · <span id="quemEntrou"></span></p>
   </div>
 </div>
 
@@ -371,12 +371,18 @@ async function carregarTudo(){
     CLIENTE.from("carradas").select("*").order("data", { ascending:false }).limit(2000),
     CLIENTE.from("notas_fiscais").select("*").order("criado_em", { ascending:false }).limit(4000),
     CLIENTE.from("nf_itens").select("*").limit(8000),
-    CLIENTE.from("versoes").select("*").order("criado_em", { ascending:false })
+    CLIENTE.from("versoes").select("*").order("criado_em", { ascending:false }),
+    CLIENTE.from("empresas_posto").select("*").order("nome")
   ]);
 
-  var nomes = ["combustiveis","fornecedores","tanques","vendas","compras","historico_diario","postos","caminhoes","formas_pagamento","precos","importacoes_nf","importacoes_nf_itens","medicoes","carradas","notas_fiscais","nf_itens","versoes"];
+  var nomes = ["combustiveis","fornecedores","tanques","vendas","compras","historico_diario","postos","caminhoes","formas_pagamento","precos","importacoes_nf","importacoes_nf_itens","medicoes","carradas","notas_fiscais","nf_itens","versoes","empresas_posto"];
+
+  // A tabela empresas_posto vem do SQL 15. Se ele ainda não rodou, o
+  // sistema segue com a regra embutida em vez de quebrar a abertura.
   for (var i = 0; i < res.length; i++){
-    if (res[i].error) throw new Error("Erro ao ler " + nomes[i] + ": " + res[i].error.message);
+    if (!res[i].error) continue;
+    if (nomes[i] === "empresas_posto"){ res[i].data = []; continue; }
+    throw new Error("Erro ao ler " + nomes[i] + ": " + res[i].error.message);
   }
 
   db.combustiveis = res[0].data || [];
@@ -398,6 +404,7 @@ async function carregarTudo(){
   db.notas        = res[14].data || [];
   db.itens        = res[15].data || [];
   db.versoes      = res[16].data || [];
+  db.empresas_posto = res[17].data || [];
 
   if (ehAdmin()){
     var p = await CLIENTE.from("perfis")
@@ -582,7 +589,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.0.6";
+var VERSAO = "V 0.0.7";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -608,12 +615,50 @@ function brl(v){
 }
 function lit(v){ return n0(v) + " L"; }
 function pct(v){ return n1(v) + "%"; }
+/* Converte o que a pessoa digita em número.
+   O Brasil usa ponto como milhar e vírgula como decimal, mas
+   também se digita "15000" e "5.06". A regra abaixo cobre os dois:
+
+     com vírgula  -> a vírgula é o decimal: "15.000,50" = 15000.5
+     sem vírgula  -> o ponto é o decimal SÓ se vierem 1 ou 2 dígitos
+                     depois dele: "5.06" = 5.06
+     sem vírgula e com 3 dígitos depois do ponto -> ponto é milhar:
+                     "15.000" = 15000, e "1.500.000" = 1500000
+
+   A versão antiga tratava "15.000" como 15, o que corrompia
+   capacidade de tanque, litros de nota e preços. */
 function toNum(v){
-  if (typeof v === "number") return v;
-  if (!v) return 0;
-  var s = String(v).trim().replace(/\s/g,"").replace(/\./g, function(m, off, all){
-    return all.indexOf(",") > -1 ? "" : m;
-  }).replace(",", ".");
+  if (typeof v === "number") return isFinite(v) ? v : 0;
+  if (v === null || v === undefined) return 0;
+
+  var s = String(v).trim().replace(/\s/g, "").replace(/R\$/g, "");
+  if (!s) return 0;
+
+  var temVirgula = s.indexOf(",") >= 0;
+
+  if (temVirgula){
+    // ponto é milhar, vírgula é decimal
+    s = s.replace(/\./g, "").replace(",", ".");
+  } else {
+    var partes = s.split(".");
+    if (partes.length > 2){
+      // 1.500.000 -> todos os pontos são milhar
+      s = partes.join("");
+    } else if (partes.length === 2){
+      var depois = partes[1];
+      if (depois.length === 3 && partes[0].length >= 1){
+        // "15.000" ou "1.500" -> milhar
+        s = partes[0] + depois;
+      } else if (depois.length > 3){
+        // "15.0000" não é preço válido: trata como milhar
+        s = partes[0] + depois;
+      }
+      // 1 ou 2 dígitos depois do ponto: mantém como decimal ("5.06")
+    }
+  }
+
+  // limpa qualquer coisa que não seja número
+  s = s.replace(/[^0-9.\-]/g, "");
   var x = parseFloat(s);
   return isNaN(x) ? 0 : x;
 }
@@ -1488,6 +1533,58 @@ function montarTextoPorPosicao(itens){
 }
 
 /* ============================================================
+   POSTO PELO DESTINATÁRIO DA NOTA
+   Regra ditada pelo dono (30/12/2026):
+     AUTO POSTO ICAVEL COMERCIO DE COMBUSTIVEIS LTDA -> Posto 1
+     AUTO POSTO ICAVEL LTDA                          -> Posto 2
+   A ordem importa: o nome mais longo primeiro, senão
+   "ICAvel Comércio de Combustíveis" seria lido como "ICAvel Ltda".
+   O banco tem a mesma regra em posto_do_destinatario(); aqui é para
+   a tela já mostrar o posto certo antes de gravar.
+   ============================================================ */
+var EMPRESAS_PADRAO = [
+  { nome: "AUTO POSTO ICAVEL COMERCIO DE COMBUSTIVEIS LTDA", posto: "Posto 1", cnpj: "55.033.449/0001-48" },
+  { nome: "AUTO POSTO ICAVEL LTDA",                          posto: "Posto 2", cnpj: null }
+];
+
+function semAcento(s){
+  return String(s || "").toUpperCase()
+    .replace(/[ÁÀÂÃÄ]/g, "A").replace(/[ÉÈÊË]/g, "E").replace(/[ÍÌÎÏ]/g, "I")
+    .replace(/[ÓÒÔÕÖ]/g, "O").replace(/[ÚÙÛÜ]/g, "U").replace(/Ç/g, "C");
+}
+
+/* Devolve o posto do destinatário, ou "" quando não reconhece. */
+function postoDoDestinatario(texto){
+  var t = semAcento(texto);
+  if (!t.trim()) return "";
+
+  var empresas = (DB.empresas_posto && DB.empresas_posto.length ? DB.empresas_posto : EMPRESAS_PADRAO)
+    .slice()
+    .sort(function(a, b){ return (b.nome || "").length - (a.nome || "").length; });
+
+  for (var i = 0; i < empresas.length; i++){
+    var alvo = semAcento(empresas[i].nome);
+    if (alvo && t.indexOf(alvo) >= 0) return empresas[i].posto;
+  }
+  return "";
+}
+
+/* Acha o nome do destinatário no texto da nota. */
+function acharDestinatario(texto){
+  var t = (" " + texto + " ").replace(/\s+/g, " ");
+  var empresas = (DB.empresas_posto && DB.empresas_posto.length ? DB.empresas_posto : EMPRESAS_PADRAO);
+  var tt = semAcento(t);
+  var achou = null;
+  empresas.forEach(function(e){
+    var alvo = semAcento(e.nome);
+    if (alvo && tt.indexOf(alvo) >= 0){
+      if (!achou || e.nome.length > achou.length) achou = e.nome;
+    }
+  });
+  return achou;
+}
+
+/* ============================================================
    CÓDIGO CURTO DO PRODUTO DA NOTA
    Regra do dono (30/12/2026): Gasolina tipo C -> GC,
    Gasolina Aditivada -> GA, S10 -> S10.
@@ -2142,9 +2239,31 @@ function telaImportar(host){
     }
     if (ufCar) f.uf_carregamento.value = ufCar;
 
-    // ---------- 6. PRODUTOS ----------
+    // ---------- 6. POSTO PELO DESTINATÁRIO ----------
+    // A nota diz para quem vai. Isso decide o posto, e não mais
+    // o primeiro da lista (o que jogava tudo no Posto 1).
+    var destinatario = acharDestinatario(texto);
+    var postoDest = destinatario ? postoDoDestinatario(destinatario) : "";
+
+    if (postoDest && f.posto){
+      var temOpcao = false;
+      for (var io = 0; io < f.posto.options.length; io++){
+        if (f.posto.options[io].value === postoDest || f.posto.options[io].text === postoDest) temOpcao = true;
+      }
+      if (temOpcao) f.posto.value = postoDest;
+    }
+    window._destinatarioLido = { nome: destinatario, posto: postoDest };
+
+    // ---------- 7. PRODUTOS ----------
     lerProdutos(limpo);
     desenharItens();
+
+    if (!postoDest){
+      aviso = (aviso ? aviso + " " : "") +
+        "Não reconheci o destinatário da nota, então o posto ficou como está. Confira antes de salvar.";
+    } else {
+      aviso = (aviso ? aviso + " " : "") + "Destinatário: " + destinatario + " → " + postoDest + ".";
+    }
 
     if (aviso) flash(aviso);
   };
@@ -3430,6 +3549,9 @@ function telaCadastros(host){
     { id:"precos", nome:"Preços" },
     { id:"combustiveis", nome:"Combustíveis" },
     { id:"tanques", nome:"Tanques" },
+    { id:"caminhoes", nome:"Caminhões tanque" },
+    { id:"transportadoras", nome:"Empresas de transporte" },
+    { id:"empresas", nome:"Empresas → Posto" },
     { id:"fornecedores", nome:"Fornecedores" },
     { id:"usuarios", nome:"Usuários" },
     { id:"log", nome:"Log" },
@@ -3454,6 +3576,9 @@ function telaCadastros(host){
   else if (ABA_CAD === "zerar") cadZerar();
   else if (ABA_CAD === "combustiveis") cadCombustiveis();
   else if (ABA_CAD === "tanques") cadTanques();
+  else if (ABA_CAD === "caminhoes") cadCaminhoes();
+  else if (ABA_CAD === "transportadoras") cadTransportadoras();
+  else if (ABA_CAD === "empresas") cadEmpresasPosto();
   else if (ABA_CAD === "fornecedores") cadFornecedores();
   else if (ABA_CAD === "versoes") cadVersoes();
   else cadBackup();
@@ -3494,6 +3619,334 @@ function cadCombustiveis(){
       if (emUso){ alert("Não é possível excluir: este combustível está em uso em vendas, compras ou tanques."); return; }
       if (!confirm("Excluir este combustível?")) return;
       apagar("combustiveis", id, "Combustível excluído", function(){ ir("cadastros"); });
+    };
+  });
+}
+
+/* ============================================================
+   CADASTRO: CAMINHÕES TANQUE
+   Cada caminhão tem código próprio, que é o que identifica a
+   carrada. Incluir, alterar e excluir, com as travas certas.
+   ============================================================ */
+var EDIT_CAMINHAO = null;
+
+function cadCaminhoes(){
+  var c = document.getElementById("corpoCad");
+  var editando = EDIT_CAMINHAO
+    ? (DB.caminhoes || []).filter(function(x){ return x.id === EDIT_CAMINHAO; })[0]
+    : null;
+
+  var transportadoras = (DB.fornecedores || []).filter(function(f){
+    return f.tipo === "transportadora" || f.tipo === "fornecedor";
+  });
+
+  c.innerHTML =
+    '<div class="card" style="margin-bottom:14px"><h3 style="font-size:13.5px;margin-bottom:10px">' +
+      (editando ? 'Alterar caminhão tanque' : 'Novo caminhão tanque') + '</h3>' +
+    '<form id="fCam" class="form-linha">' +
+      '<div class="campo" style="max-width:130px"><label>Código</label>' +
+        '<input name="codigo" placeholder="CT-01" value="' + esc(editando ? (editando.codigo || "") : "") + '" required></div>' +
+      '<div class="campo" style="flex:1.4"><label>Nome do caminhão</label>' +
+        '<input name="nome" placeholder="Caminhão 01" value="' + esc(editando ? editando.nome : "") + '" required></div>' +
+      '<div class="campo" style="max-width:130px"><label>Placa</label>' +
+        '<input name="placa" placeholder="UVEDG04" value="' + esc(editando ? (editando.placa || "") : "") + '"></div>' +
+      '<div class="campo"><label>Capacidade (L)</label>' +
+        '<input name="capacidade" inputmode="decimal" placeholder="23.000" value="' +
+          (editando ? n2(editando.capacidade_litros) : "") + '" required></div>' +
+      '<div class="campo" style="flex:1.2"><label>Empresa de transporte</label>' +
+        '<select name="transportadora_id"><option value="">—</option>' +
+          transportadoras.map(function(f){
+            return '<option value="' + f.id + '"' +
+              (editando && editando.transportadora_id === f.id ? ' selected' : '') + '>' +
+              esc(f.nome) + '</option>';
+          }).join("") + '</select></div>' +
+      '<div class="acoes-form">' +
+        '<button class="btn" type="submit">' + (editando ? 'Salvar alteração' : 'Incluir caminhão') + '</button>' +
+        (editando ? '<button class="btn sec" type="button" id="btnCancelarCam">Cancelar</button>' : '') +
+      '</div>' +
+    '</form></div>' +
+
+    '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
+      '<th>Código</th><th>Caminhão</th><th>Placa</th><th class="num">Capacidade</th>' +
+      '<th>Empresa de transporte</th><th class="num">Carradas</th><th></th>' +
+    '</tr></thead><tbody>' +
+    ((DB.caminhoes || []).length ? DB.caminhoes.map(function(x){
+      var usos = (DB.carradas || []).filter(function(k){ return k.caminhao_id === x.id; }).length;
+      return '<tr>' +
+        '<td>' + badgeCod(x.codigo || "—") + '</td>' +
+        '<td class="negrito">' + esc(x.nome) + '</td>' +
+        '<td>' + esc(x.placa || "—") + '</td>' +
+        '<td class="num">' + lit(x.capacidade_litros) + '</td>' +
+        '<td>' + esc(nomeTransportadora(x.transportadora_id)) + '</td>' +
+        '<td class="num">' + usos + '</td>' +
+        '<td style="white-space:nowrap">' +
+          '<button class="btn sec mini" data-editcam="' + x.id + '">Alterar</button> ' +
+          '<button class="btn perigo mini" data-delcam="' + x.id + '">Excluir</button>' +
+        '</td></tr>';
+    }).join("") : '<tr class="vazio-linha"><td colspan="7">Nenhum caminhão cadastrado.</td></tr>') +
+    '</tbody></table></div></div>' +
+    '<p class="sub" style="margin-top:8px;font-size:11.5px">O código identifica o caminhão na carrada. ' +
+    'Cada caminhão carrega a capacidade dele, e a carrada só fecha quando o total bater exatamente.</p>';
+
+  if (editando){
+    document.getElementById("btnCancelarCam").onclick = function(){
+      EDIT_CAMINHAO = null; cadCaminhoes();
+    };
+  }
+
+  document.getElementById("fCam").onsubmit = async function(ev){
+    ev.preventDefault();
+    var f = ev.target;
+    var btn = f.querySelector('button[type=submit]');
+    var cod = (f.codigo.value || "").trim().toUpperCase();
+    var cap = toNum(f.capacidade.value);
+
+    if (!cod){ alert("Informe o código do caminhão."); return; }
+    if (!cap || cap <= 0){ alert("Informe a capacidade em litros."); return; }
+
+    // código não pode repetir
+    var repetido = (DB.caminhoes || []).filter(function(x){
+      return (x.codigo || "").toUpperCase() === cod && x.id !== (editando ? editando.id : "");
+    });
+    if (repetido.length){ alert("Já existe um caminhão com o código " + cod + "."); return; }
+
+    btn.disabled = true;
+    var dados = {
+      codigo: cod,
+      nome: (f.nome.value || "").trim(),
+      placa: (f.placa.value || "").trim().toUpperCase() || null,
+      capacidade_litros: cap,
+      transportadora_id: f.transportadora_id.value || null
+    };
+
+    var r;
+    if (editando) r = await alterar("caminhoes", editando.id, dados);
+    else           r = await inserir("caminhoes", dados);
+
+    btn.disabled = false;
+    if (!r.ok){ alert("Não foi possível gravar:\n\n" + r.erro); return; }
+
+    EDIT_CAMINHAO = null;
+    await recarregar();
+    flash(editando ? "Caminhão alterado." : "Caminhão incluído.");
+    ir("cadastros");
+  };
+
+  Array.prototype.forEach.call(c.querySelectorAll("[data-editcam]"), function(b){
+    b.onclick = function(){ EDIT_CAMINHAO = b.getAttribute("data-editcam"); cadCaminhoes(); };
+  });
+
+  Array.prototype.forEach.call(c.querySelectorAll("[data-delcam]"), function(b){
+    b.onclick = async function(){
+      var id = b.getAttribute("data-delcam");
+      var cam = (DB.caminhoes || []).filter(function(x){ return x.id === id; })[0];
+      var emUso = (DB.carradas || []).filter(function(k){ return k.caminhao_id === id; });
+      var pendente = (DB.importacoes || []).filter(function(i){
+        return i.caminhao_id === id && i.status === "pendente";
+      });
+
+      if (emUso.length || pendente.length){
+        alert("Não dá para excluir o " + (cam ? cam.nome : "caminhão") + ":\n\n" +
+          (emUso.length ? "· " + emUso.length + " carrada(s) já registrada(s) com ele\n" : "") +
+          (pendente.length ? "· " + pendente.length + " nota(s) importada(s) esperando conferência\n" : "") +
+          "\nPara tirar de uso sem perder o histórico, desative o caminhão.");
+        return;
+      }
+
+      if (!confirm("Excluir o caminhão " + (cam ? cam.nome + " (" + (cam.codigo || "sem código") + ")" : "") + "?")) return;
+
+      var r = await excluir("caminhoes", id);
+      if (!r.ok){ alert("Não foi possível excluir:\n\n" + r.erro); return; }
+      await recarregar();
+      flash("Caminhão excluído.");
+      ir("cadastros");
+    };
+  });
+}
+
+function nomeTransportadora(id){
+  if (!id) return "—";
+  var f = (DB.fornecedores || []).filter(function(x){ return x.id === id; })[0];
+  return f ? f.nome : "—";
+}
+
+/* ============================================================
+   CADASTRO: EMPRESAS DE TRANSPORTE
+   ============================================================ */
+var EDIT_TRANSP = null;
+
+function cadTransportadoras(){
+  var c = document.getElementById("corpoCad");
+  var editando = EDIT_TRANSP
+    ? (DB.fornecedores || []).filter(function(x){ return x.id === EDIT_TRANSP; })[0]
+    : null;
+
+  var lista = (DB.fornecedores || []).filter(function(f){
+    return f.tipo === "transportadora" || !f.tipo;
+  });
+
+  c.innerHTML =
+    '<div class="card" style="margin-bottom:14px"><h3 style="font-size:13.5px;margin-bottom:10px">' +
+      (editando ? 'Alterar empresa de transporte' : 'Nova empresa de transporte') + '</h3>' +
+    '<form id="fTrans" class="form-linha">' +
+      '<div class="campo" style="flex:1.6"><label>Razão social</label>' +
+        '<input name="nome" placeholder="AUTO POSTO ICAVEL COMERCIO DE COMBUSTIVEIS LTDA" value="' +
+          esc(editando ? editando.nome : "") + '" required></div>' +
+      '<div class="campo"><label>CNPJ</label>' +
+        '<input name="cnpj" placeholder="55.033.449/0001-48" value="' +
+          esc(editando ? (editando.cnpj || "") : "") + '"></div>' +
+      '<div class="campo"><label>Telefone</label>' +
+        '<input name="telefone" placeholder="(88) 9..." value="' +
+          esc(editando ? (editando.telefone || "") : "") + '"></div>' +
+      '<div class="acoes-form">' +
+        '<button class="btn" type="submit">' + (editando ? 'Salvar alteração' : 'Incluir empresa') + '</button>' +
+        (editando ? '<button class="btn sec" type="button" id="btnCancelarTrans">Cancelar</button>' : '') +
+      '</div>' +
+    '</form></div>' +
+
+    '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
+      '<th>Razão social</th><th>CNPJ</th><th>Telefone</th><th class="num">Caminhões</th><th></th>' +
+    '</tr></thead><tbody>' +
+    (lista.length ? lista.map(function(x){
+      var cams = (DB.caminhoes || []).filter(function(k){ return k.transportadora_id === x.id; }).length;
+      return '<tr>' +
+        '<td class="negrito">' + esc(x.nome) + '</td>' +
+        '<td>' + esc(x.cnpj || "—") + '</td>' +
+        '<td>' + esc(x.telefone || "—") + '</td>' +
+        '<td class="num">' + cams + '</td>' +
+        '<td style="white-space:nowrap">' +
+          '<button class="btn sec mini" data-edittrans="' + x.id + '">Alterar</button> ' +
+          '<button class="btn perigo mini" data-deltrans="' + x.id + '">Excluir</button>' +
+        '</td></tr>';
+    }).join("") : '<tr class="vazio-linha"><td colspan="5">Nenhuma empresa de transporte cadastrada.</td></tr>') +
+    '</tbody></table></div></div>' +
+    '<p class="sub" style="margin-top:8px;font-size:11.5px">Cadastre aqui quem leva o combustível. ' +
+    'Depois escolha a empresa no cadastro do caminhão.</p>';
+
+  if (editando){
+    document.getElementById("btnCancelarTrans").onclick = function(){
+      EDIT_TRANSP = null; cadTransportadoras();
+    };
+  }
+
+  document.getElementById("fTrans").onsubmit = async function(ev){
+    ev.preventDefault();
+    var f = ev.target;
+    var btn = f.querySelector('button[type=submit]');
+    var nome = (f.nome.value || "").trim();
+    if (!nome){ alert("Informe a razão social."); return; }
+
+    btn.disabled = true;
+    var dados = {
+      nome: nome,
+      cnpj: (f.cnpj.value || "").trim() || null,
+      telefone: (f.telefone.value || "").trim() || null,
+      tipo: "transportadora"
+    };
+    var r = editando
+      ? await alterar("fornecedores", editando.id, dados)
+      : await inserir("fornecedores", dados);
+
+    btn.disabled = false;
+    if (!r.ok){ alert("Não foi possível gravar:\n\n" + r.erro); return; }
+
+    EDIT_TRANSP = null;
+    await recarregar();
+    flash(editando ? "Empresa alterada." : "Empresa incluída.");
+    ir("cadastros");
+  };
+
+  Array.prototype.forEach.call(c.querySelectorAll("[data-edittrans]"), function(b){
+    b.onclick = function(){ EDIT_TRANSP = b.getAttribute("data-edittrans"); cadTransportadoras(); };
+  });
+
+  Array.prototype.forEach.call(c.querySelectorAll("[data-deltrans]"), function(b){
+    b.onclick = async function(){
+      var id = b.getAttribute("data-deltrans");
+      var emUso = (DB.caminhoes || []).filter(function(k){ return k.transportadora_id === id; });
+      if (emUso.length){
+        alert("Não dá para excluir: " + emUso.length + " caminhão(ões) usam esta empresa.\n\n" +
+          "Troque a empresa no cadastro do caminhão primeiro.");
+        return;
+      }
+      var emp = (DB.fornecedores || []).filter(function(x){ return x.id === id; })[0];
+      if (!confirm("Excluir a empresa " + (emp ? emp.nome : "") + "?")) return;
+      var r = await excluir("fornecedores", id);
+      if (!r.ok){ alert("Não foi possível excluir:\n\n" + r.erro); return; }
+      await recarregar();
+      flash("Empresa excluída.");
+      ir("cadastros");
+    };
+  });
+}
+
+/* ============================================================
+   CADASTRO: EMPRESAS → POSTO
+   Liga o destinatário da nota ao posto. É a regra que corrige
+   o "toda nota cai no Posto 1".
+   ============================================================ */
+function cadEmpresasPosto(){
+  var c = document.getElementById("corpoCad");
+  var lista = (DB.empresas_posto && DB.empresas_posto.length) ? DB.empresas_posto : EMPRESAS_PADRAO;
+
+  c.innerHTML =
+    '<div class="card" style="margin-bottom:14px"><h3 style="font-size:13.5px;margin-bottom:10px">' +
+      'Nova regra: destinatário da nota → posto</h3>' +
+    '<form id="fEmp" class="form-linha">' +
+      '<div class="campo" style="flex:1.8"><label>Razão social como vem na NF</label>' +
+        '<input name="nome" placeholder="AUTO POSTO ICAVEL LTDA" required></div>' +
+      '<div class="campo"><label>Posto</label><select name="posto">' +
+        DB.postos.map(function(p){ return '<option>' + esc(p.nome) + '</option>'; }).join("") +
+      '</select></div>' +
+      '<div class="campo"><label>CNPJ (opcional)</label><input name="cnpj" placeholder="00.000.000/0001-00"></div>' +
+      '<div class="acoes-form"><button class="btn" type="submit">Incluir regra</button></div>' +
+    '</form></div>' +
+
+    '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
+      '<th>Destinatário na nota</th><th>Posto</th><th>CNPJ</th><th></th>' +
+    '</tr></thead><tbody>' +
+    (lista.length ? lista.map(function(x){
+      return '<tr>' +
+        '<td class="negrito">' + esc(x.nome) + '</td>' +
+        '<td>' + esc(x.posto) + '</td>' +
+        '<td>' + esc(x.cnpj || "—") + '</td>' +
+        '<td><button class="btn perigo mini" data-delemp="' + esc(x.nome) + '">Excluir</button></td>' +
+      '</tr>';
+    }).join("") : '<tr class="vazio-linha"><td colspan="4">Nenhuma regra cadastrada.</td></tr>') +
+    '</tbody></table></div></div>' +
+    '<div class="aviso-lista" style="margin-top:12px">Quando a nota é lida, o sistema procura o destinatário ' +
+    'nesta lista e escolhe o posto. Se não achar, pergunta na conferência.</div>';
+
+  document.getElementById("fEmp").onsubmit = async function(ev){
+    ev.preventDefault();
+    var f = ev.target;
+    var nome = (f.nome.value || "").trim();
+    if (!nome){ alert("Informe a razão social."); return; }
+    var btn = f.querySelector('button[type=submit]');
+    btn.disabled = true;
+    var r = await inserir("empresas_posto", {
+      nome: nome,
+      posto: f.posto.value,
+      cnpj: (f.cnpj.value || "").trim() || null
+    });
+    btn.disabled = false;
+    if (!r.ok){ alert("Não foi possível incluir:\n\n" + r.erro); return; }
+    await recarregar();
+    flash("Regra incluída.");
+    ir("cadastros");
+  };
+
+  Array.prototype.forEach.call(c.querySelectorAll("[data-delemp]"), function(b){
+    b.onclick = async function(){
+      var nome = b.getAttribute("data-delemp");
+      if (!confirm("Excluir a regra do destinatário " + nome + "?")) return;
+      var alvo = (DB.empresas_posto || []).filter(function(x){ return x.nome === nome; })[0];
+      if (!alvo){ alert("Esta regra veio do cadastro inicial e não pode ser excluída por aqui."); return; }
+      var r = await excluir("empresas_posto", alvo.id);
+      if (!r.ok){ alert("Não foi possível excluir:\n\n" + r.erro); return; }
+      await recarregar();
+      flash("Regra excluída.");
+      ir("cadastros");
     };
   });
 }
