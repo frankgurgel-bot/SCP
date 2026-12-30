@@ -60,6 +60,8 @@ input,select,textarea{font:inherit;color:inherit}
 .modal-card h3{font-size:16px;margin-bottom:12px}
 .modal-passos{margin:0 0 0 18px;font-size:13px;line-height:1.75;color:#334155}
 .modal-passos li{margin-bottom:6px}
+.input-medicao{height:32px;padding:0 8px;text-align:right;border:1px solid #cbd5e1;border-radius:6px;font-size:13px}
+.input-medicao:focus{outline:none;border-color:var(--azul2);box-shadow:0 0 0 3px rgba(31,111,178,.12)}
 .input-preco{width:88px;height:30px;padding:0 7px;text-align:right;border:1px solid #cbd5e1;border-radius:6px;font-size:12.5px}
 .input-preco:focus{outline:none;border-color:var(--azul2);box-shadow:0 0 0 3px rgba(31,111,178,.12)}
 .user-topo{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
@@ -210,7 +212,7 @@ tbody tr:hover{background:#f8fafc}
       </div>
     </div>
 
-    <p class="rodape-versao"><span id="versaoLogin">V 0.5.0</span> · <span id="quemEntrou"></span></p>
+    <p class="rodape-versao"><span id="versaoLogin">V 0.7.0</span> · <span id="quemEntrou"></span></p>
   </div>
 </div>
 
@@ -261,6 +263,12 @@ tbody tr:hover{background:#f8fafc}
 <div class="flash" id="flash"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<script>
+  if (window.pdfjsLib) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+  }
+</script>
 <script>
 "use strict";
 /* ============================================================
@@ -297,7 +305,7 @@ function sairNuvem(){ return CLIENTE.auth.signOut(); }
 
 async function carregarPerfil(){
   var r = await CLIENTE.from("perfis")
-    .select("nome,email,papel,ativo,lancar_vendas,lancar_compras,ver_relatorios,gerenciar_cadastros,excluir_lancamentos,gerenciar_usuarios")
+    .select("nome,email,papel,ativo,precisa_trocar_senha,lancar_vendas,lancar_compras,ver_relatorios,gerenciar_cadastros,excluir_lancamentos,gerenciar_usuarios,conferir_nf,medir_estoque")
     .single();
   if (r.error) throw new Error("Seu usuário não tem perfil no sistema. Peça ao administrador para liberar o acesso.");
   if (r.data.ativo === false) throw new Error("Seu acesso está desativado. Fale com o administrador.");
@@ -307,12 +315,15 @@ async function carregarPerfil(){
     email: r.data.email || u.data.user.email,
     nome: r.data.nome || u.data.user.email,
     papel: r.data.papel,
+    precisa_trocar_senha: r.data.precisa_trocar_senha === true,
     lancar_vendas:        r.data.lancar_vendas === true,
     lancar_compras:       r.data.lancar_compras === true,
     ver_relatorios:       r.data.ver_relatorios === true,
     gerenciar_cadastros:  r.data.gerenciar_cadastros === true,
     excluir_lancamentos:  r.data.excluir_lancamentos === true,
-    gerenciar_usuarios:   r.data.gerenciar_usuarios === true
+    gerenciar_usuarios:   r.data.gerenciar_usuarios === true,
+    conferir_nf:          r.data.conferir_nf === true,
+    medir_estoque:        r.data.medir_estoque === true
   };
   return USUARIO;
 }
@@ -330,8 +341,9 @@ async function carregarTudo(){
   exigirSessao();
   CARREGANDO = true;
   var db = { combustiveis:[], fornecedores:[], tanques:[], vendas:[], compras:[], historico:[],
-             postos:[], caminhoes:[], formas:[], precos:[], carradas:[], notas:[], itens:[],
-             versoes:[], perfis:[] };
+             postos:[], caminhoes:[], formas:[], precos:[],
+             importacoes:[], imp_itens:[], medicoes:[],
+             carradas:[], notas:[], itens:[], versoes:[], perfis:[] };
 
   var res = await Promise.all([
     CLIENTE.from("combustiveis").select("*").order("ordem"),
@@ -344,13 +356,16 @@ async function carregarTudo(){
     CLIENTE.from("caminhoes").select("*").order("nome"),
     CLIENTE.from("formas_pagamento").select("*").order("ordem"),
     CLIENTE.from("precos").select("*"),
+    CLIENTE.from("importacoes_nf").select("*").order("importado_em", { ascending:false }).limit(500),
+    CLIENTE.from("importacoes_nf_itens").select("*").limit(2000),
+    CLIENTE.from("medicoes").select("*").order("data", { ascending:false }).limit(1000),
     CLIENTE.from("carradas").select("*").order("data", { ascending:false }).limit(2000),
     CLIENTE.from("notas_fiscais").select("*").order("criado_em", { ascending:false }).limit(4000),
     CLIENTE.from("nf_itens").select("*").limit(8000),
     CLIENTE.from("versoes").select("*").order("criado_em", { ascending:false })
   ]);
 
-  var nomes = ["combustiveis","fornecedores","tanques","vendas","compras","historico_diario","postos","caminhoes","formas_pagamento","precos","carradas","notas_fiscais","nf_itens","versoes"];
+  var nomes = ["combustiveis","fornecedores","tanques","vendas","compras","historico_diario","postos","caminhoes","formas_pagamento","precos","importacoes_nf","importacoes_nf_itens","medicoes","carradas","notas_fiscais","nf_itens","versoes"];
   for (var i = 0; i < res.length; i++){
     if (res[i].error) throw new Error("Erro ao ler " + nomes[i] + ": " + res[i].error.message);
   }
@@ -367,10 +382,13 @@ async function carregarTudo(){
   db.caminhoes    = res[7].data || [];
   db.formas       = res[8].data || [];
   db.precos       = res[9].data || [];
-  db.carradas     = res[10].data || [];
-  db.notas        = res[11].data || [];
-  db.itens        = res[12].data || [];
-  db.versoes      = res[13].data || [];
+  db.importacoes  = res[10].data || [];
+  db.imp_itens    = res[11].data || [];
+  db.medicoes     = res[12].data || [];
+  db.carradas     = res[13].data || [];
+  db.notas        = res[14].data || [];
+  db.itens        = res[15].data || [];
+  db.versoes      = res[16].data || [];
 
   if (ehAdmin()){
     var p = await CLIENTE.from("perfis")
@@ -440,6 +458,69 @@ async function chamarFuncaoUsuarios(corpo){
   return { ok:true, dados: dados };
 }
 
+/* ---------- importação de NF ---------- */
+async function subirPDF(arquivo){
+  var nome = Date.now() + "-" + arquivo.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+  var r = await CLIENTE.storage.from("notas-fiscais").upload(nome, arquivo, {
+    contentType: "application/pdf", upsert: false
+  });
+  if (r.error) return { ok:false, erro: r.error.message };
+  return { ok:true, path: nome };
+}
+
+async function linkDoPDF(path){
+  var r = await CLIENTE.storage.from("notas-fiscais").createSignedUrl(path, 3600);
+  if (r.error) return null;
+  return r.data.signedUrl;
+}
+
+async function aceitarImportacao(id, descarga, posto){
+  var r = await CLIENTE.rpc("aceitar_importacao", {
+    p_importacao: id, p_descarga: descarga, p_posto: posto
+  });
+  if (r.error) return { ok:false, erro: r.error.message };
+  return { ok:true, dados: r.data };
+}
+
+async function recusarImportacao(id, motivo){
+  var r = await CLIENTE.rpc("recusar_importacao", { p_importacao: id, p_motivo: motivo });
+  if (r.error) return { ok:false, erro: r.error.message };
+  return { ok:true, dados: r.data };
+}
+
+/* ---------- medição de estoque ---------- */
+async function registrarMedicao(tanqueId, data, litros, obs){
+  var r = await CLIENTE.rpc("registrar_medicao", {
+    p_tanque: tanqueId, p_data: data, p_litros: litros, p_obs: obs || null
+  });
+  if (r.error) return { ok:false, erro: r.error.message };
+  return { ok:true, dados: r.data };
+}
+
+/* ---------- trocar a própria senha ---------- */
+async function trocarMinhaSenha(nova){
+  var r = await CLIENTE.auth.updateUser({ password: nova });
+  if (r.error) return { ok:false, erro: r.error.message };
+  // limpa a exigência de troca
+  var p = await CLIENTE.from("perfis")
+    .update({ precisa_trocar_senha: false })
+    .eq("id", USUARIO.id)
+    .select();
+  if (p.error) return { ok:false, erro: p.error.message };
+  USUARIO.precisa_trocar_senha = false;
+  return { ok:true };
+}
+
+/* ---------- log do sistema ---------- */
+async function carregarLog(limite){
+  var r = await CLIENTE.from("log_sistema")
+    .select("tabela,acao,resumo,usuario_nome,quando")
+    .order("quando", { ascending: false })
+    .limit(limite || 300);
+  if (r.error) return { ok:false, erro: r.error.message };
+  return { ok:true, dados: r.data || [] };
+}
+
 /* ---------- fechar / reabrir carrada ---------- */
 async function fecharCarrada(id){
   var r = await CLIENTE.rpc("fechar_carrada", { p_carrada: id });
@@ -492,7 +573,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.5.0";
+var VERSAO = "V 0.7.0";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -841,6 +922,8 @@ var ICONES = {
   relatorios: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 21V9"/><path d="M9 21V3"/><path d="M15 21v-7"/><path d="M21 21V6"/></svg>',
   cadastros: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 7 19.4a1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0-1.2-2.9H1a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 2.6 7a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 7 2.6h.1A1.7 1.7 0 0 0 8.8 1V1a2 2 0 1 1 4 0v.1A1.7 1.7 0 0 0 15 2.6a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>'
 };
+ICONES.importar = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="M9 15l3 3 3-3"/></svg>';
+ICONES.medicao = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15v3"/><path d="M12 10v8"/><path d="M17 6v12"/></svg>';
 ICONES.carradas = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 3h15v13H1z"/><path d="M16 8h4l3 3v5h-7z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>';
 ICONES.postos = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v15"/><path d="M3 21h12"/><path d="M14 9h3a2 2 0 0 1 2 2v6a1.5 1.5 0 0 0 3 0v-7l-3-3"/><path d="M7 8h4"/></svg>';
 
@@ -849,6 +932,8 @@ var MENU = [
   { id:"vendas", nome:"Vendas" },
   { id:"compras", nome:"Compras" },
   { id:"carradas", nome:"Carradas" },
+  { id:"importar", nome:"Importar NF" },
+  { id:"medicao", nome:"Medição" },
   { id:"estoque", nome:"Estoque" },
   { id:"relatorios", nome:"Relatórios" },
   { id:"postos", nome:"Postos" },
@@ -878,6 +963,8 @@ function ir(tela){
   else if (tela === "vendas") telaVendas(host);
   else if (tela === "compras") telaCompras(host);
   else if (tela === "carradas") telaCarradas(host);
+  else if (tela === "importar") telaImportar(host);
+  else if (tela === "medicao") telaMedicao(host);
   else if (tela === "estoque") telaEstoque(host);
   else if (tela === "relatorios") telaRelatorios(host);
   else if (tela === "cadastros") telaCadastros(host);
@@ -1322,6 +1409,554 @@ function telaCompras(host){
     graficoBarras(gf, itens.map(function(i){ return i.nome; }),
       [{ nome:"Valor", cor:"#0f172a", valores: itens.map(function(i){ return i.valor; }) }], brl);
   }
+}
+
+/* ============================================================
+   TELA: IMPORTAR NF (PDF)
+   Lê o PDF, pré-carrega os campos, o gerente confere e aceita
+   ou recusa. Ao aceitar, informa a data do descarregamento e o
+   estoque é abastecido.
+   ============================================================ */
+function itensDaImportacao(id){
+  return (DB.imp_itens || []).filter(function(i){ return i.importacao_id === id; });
+}
+
+function telaImportar(host){
+  var pode = PODE("lancar_compras");
+  var podeConferir = PODE("conferir_nf");
+  var pendentes = DB.importacoes.filter(function(i){ return i.status === "pendente"; });
+
+  var html = '<div class="cabecalho"><div><h2 class="titulo">Importar NF</h2>' +
+    '<p class="sub">Envie o PDF da nota. O sistema lê os dados, você confere e informa o descarregamento.</p></div></div>';
+
+  if (pode){
+    html += '<div class="card" style="padding:16px;margin-bottom:14px">' +
+      '<h3 style="font-size:13.5px;margin-bottom:10px">Nova importação</h3>' +
+      '<input type="file" id="arquivoNF" accept="application/pdf,image/*" style="display:none">' +
+      '<div class="acoes-form">' +
+        '<button class="btn" id="btnEscolherNF">Escolher o PDF da nota</button>' +
+        '<span class="sub" id="nomeArquivo" style="font-size:12px;align-self:center"></span>' +
+      '</div>' +
+      '<p class="sub" style="margin-top:10px;font-size:11.5px">Aceita PDF. Se a nota vier em foto, também aceita imagem — ' +
+      'mas a leitura de foto erra mais, então confira com atenção.</p>' +
+      '</div>';
+
+    html += '<div id="areaLeitura" hidden><div class="card" style="padding:16px;margin-bottom:14px">' +
+      '<h3 style="font-size:13.5px;margin-bottom:10px">Dados lidos da nota</h3>' +
+      '<p class="sub" style="margin-bottom:12px">Confira e corrija o que estiver errado antes de salvar.</p>' +
+      '<form id="fImport" class="form-linha">' +
+        '<div class="campo"><label>Data da compra</label><input name="data_compra" type="date" required></div>' +
+        '<div class="campo"><label>Número da NF</label><input name="numero" placeholder="602914" required></div>' +
+        '<div class="campo"><label>Série</label><input name="serie" placeholder="7" style="max-width:80px"></div>' +
+        '<div class="campo" style="flex:1.4"><label>Fornecedor</label><input name="emitente_nome" placeholder="PETROVIA"></div>' +
+        '<div class="campo"><label>CNPJ do fornecedor</label><input name="emitente_cnpj" placeholder="02.639.582/0001-86"></div>' +
+        '<div class="campo"><label>Cidade do carregamento</label><input name="cidade_carregamento" placeholder="Iguatu"></div>' +
+        '<div class="campo"><label>UF</label><input name="uf_carregamento" maxlength="2" style="max-width:70px"></div>' +
+        '<div class="campo"><label>Posto de destino</label><select name="posto" required>' +
+          DB.postos.map(function(p){ return '<option>' + esc(p.nome) + '</option>'; }).join("") +
+        '</select></div>' +
+        '<div class="campo"><label>Caminhão</label><select name="caminhao_id"><option value="">—</option>' +
+          DB.caminhoes.map(function(c){ return '<option value="' + c.id + '">' + esc(c.nome) + '</option>'; }).join("") +
+        '</select></div>' +
+        '<div class="campo" style="flex:2"><label>Chave de acesso</label><input name="chave_acesso" inputmode="numeric"></div>' +
+      '</form>' +
+      '<h4 style="font-size:12.5px;margin:16px 0 8px">Produtos da nota</h4>' +
+      '<div class="tabela-wrap"><table><thead><tr>' +
+        '<th>Descrição na nota</th><th>Produto</th><th class="num">Qtd (L)</th><th class="num">R$/L</th><th class="num">Total</th><th></th>' +
+      '</tr></thead><tbody id="tbImpItens"></tbody></table></div>' +
+      '<form class="form-linha" id="fAddItem" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--linha)">' +
+        '<div class="campo" style="flex:1.2"><label>Descrição</label><input name="descricao" placeholder="ONU 3475 GASOLINA TIPO C"></div>' +
+        '<div class="campo"><label>Produto</label><select name="combustivel_id">' +
+          DB.combustiveis.map(function(c){ return '<option value="' + c.id + '">' + esc(c.nome) + '</option>'; }).join("") +
+        '</select></div>' +
+        '<div class="campo"><label>Qtd (L)</label><input name="quantidade" inputmode="decimal" placeholder="13000" required></div>' +
+        '<div class="campo"><label>R$/L</label><input name="preco_unitario" inputmode="decimal" placeholder="5,06" required></div>' +
+        '<div class="acoes-form"><button class="btn sec" type="submit">Adicionar produto</button></div>' +
+      '</form>' +
+      '<div class="acoes-form" style="margin-top:16px">' +
+        '<button class="btn" id="btnSalvarImport">Salvar para conferência</button>' +
+        '<button class="btn sec" id="btnCancelarImport">Cancelar</button>' +
+      '</div></div></div>';
+  }
+
+  // lista de importações
+  var corpo = DB.importacoes.length ? DB.importacoes.map(function(i){
+    var itens = itensDaImportacao(i.id);
+    var litros = itens.reduce(function(s,x){ return s + Number(x.quantidade || 0); }, 0);
+    var cor = i.status === "pendente" ? "#92400e" : (i.status === "aceita" ? "#166534" : "#991b1b");
+    var fundo = i.status === "pendente" ? "#fef3c7" : (i.status === "aceita" ? "#dcfce7" : "#fee2e2");
+    return '<tr>' +
+      '<td>' + dataBR(i.data_compra) + '</td>' +
+      '<td class="negrito">NF ' + esc(i.numero || "—") + '</td>' +
+      '<td>' + esc(i.emitente_nome || "—") + '</td>' +
+      '<td>' + esc(i.posto || "—") + '</td>' +
+      '<td class="num">' + lit(litros) + '</td>' +
+      '<td><span class="badge-papel" style="background:' + fundo + ';color:' + cor + '">' + esc(i.status) + '</span></td>' +
+      '<td>' + (podeConferir && i.status === "pendente"
+        ? '<button class="btn mini" data-conferir="' + i.id + '">Conferir</button>'
+        : '<button class="btn sec mini" data-ver="' + i.id + '">Ver</button>') + '</td>' +
+    '</tr>';
+  }).join("") : '<tr class="vazio-linha"><td colspan="7">Nenhuma nota importada ainda.</td></tr>';
+
+  html += '<div class="aviso-lista">' +
+    (pendentes.length ? '<strong>' + pendentes.length + ' nota(s) aguardando conferência.</strong> ' : '') +
+    'Ao aceitar, informe a data do descarregamento — é quando os litros entram no estoque.</div>' +
+    '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
+    '<th>Data compra</th><th>NF</th><th>Fornecedor</th><th>Posto</th><th class="num">Litros</th><th>Situação</th><th></th>' +
+    '</tr></thead><tbody>' + corpo + '</tbody></table></div></div>';
+
+  host.innerHTML = html;
+
+  // ---------- estados da importação em andamento ----------
+  var ITENS_NOVOS = [];
+
+  function desenharItens(){
+    var tb = document.getElementById("tbImpItens");
+    if (!tb) return;
+    tb.innerHTML = ITENS_NOVOS.length ? ITENS_NOVOS.map(function(it, ix){
+      return '<tr>' +
+        '<td style="white-space:normal;font-size:12px">' + esc(it.descricao || "—") + '</td>' +
+        '<td class="negrito">' + esc(combNome(it.combustivel_id)) + '</td>' +
+        '<td class="num">' + n2(it.quantidade) + '</td>' +
+        '<td class="num">' + brl(it.preco_unitario) + '</td>' +
+        '<td class="num negrito">' + brl(it.quantidade * it.preco_unitario) + '</td>' +
+        '<td><button class="btn perigo mini" data-remover="' + ix + '">×</button></td>' +
+      '</tr>';
+    }).join("") : '<tr class="vazio-linha"><td colspan="6">Nenhum produto. Adicione abaixo ou envie o PDF para o sistema tentar ler.</td></tr>';
+
+    Array.prototype.forEach.call(tb.querySelectorAll("[data-remover]"), function(b){
+      b.onclick = function(){ ITENS_NOVOS.splice(Number(b.getAttribute("data-remover")), 1); desenharItens(); };
+    });
+  }
+
+  var btnEsc = document.getElementById("btnEscolherNF");
+  if (btnEsc){
+    var input = document.getElementById("arquivoNF");
+
+    btnEsc.onclick = function(){ input.click(); };
+
+    input.onchange = async function(){
+      var arq = input.files[0];
+      if (!arq) return;
+      document.getElementById("nomeArquivo").textContent = arq.name + " (" + Math.round(arq.size/1024) + " KB)";
+      document.getElementById("areaLeitura").hidden = false;
+      desenharItens();
+
+      // tenta ler o PDF no próprio navegador
+      if (/\.pdf$/i.test(arq.name) && window.pdfjsLib){
+        try {
+          var buf = await arq.arrayBuffer();
+          var pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+          var texto = "";
+          for (var pg = 1; pg <= Math.min(pdf.numPages, 3); pg++){
+            var page = await pdf.getPage(pg);
+            var cont = await page.getTextContent();
+            texto += cont.items.map(function(i){ return i.str; }).join(" ") + "\n";
+          }
+          preencherDoTexto(texto);
+        } catch(e){
+          console.warn("Leitura do PDF falhou:", e.message);
+        }
+      }
+    };
+
+    document.getElementById("fAddItem").onsubmit = function(ev){
+      ev.preventDefault();
+      var f = ev.target;
+      var q = toNum(f.quantidade.value), pr = toNum(f.preco_unitario.value);
+      if (!q || !pr){ alert("Informe quantidade e preço."); return; }
+      ITENS_NOVOS.push({
+        descricao: f.descricao.value.trim(),
+        combustivel_id: f.combustivel_id.value,
+        quantidade: q, preco_unitario: pr
+      });
+      f.reset();
+      desenharItens();
+    };
+
+    document.getElementById("btnCancelarImport").onclick = function(){
+      document.getElementById("areaLeitura").hidden = true;
+      input.value = "";
+      document.getElementById("nomeArquivo").textContent = "";
+      ITENS_NOVOS = [];
+    };
+
+    document.getElementById("btnSalvarImport").onclick = async function(){
+      var f = document.getElementById("fImport");
+      if (!f.data_compra.value || !f.numero.value.trim()){ alert("Informe a data da compra e o número da NF."); return; }
+      if (!ITENS_NOVOS.length){ alert("Adicione pelo menos um produto."); return; }
+
+      var btn = this;
+      btn.disabled = true; btn.textContent = "Enviando…";
+
+      var arq = input.files[0];
+      var subiu = null;
+      if (arq){
+        subiu = await subirPDF(arq);
+        if (!subiu.ok){ alert("Não foi possível guardar o PDF:\n\n" + subiu.erro); btn.disabled = false; btn.textContent = "Salvar para conferência"; return; }
+      }
+
+      var cab = {
+        arquivo_path: subiu ? subiu.path : null,
+        arquivo_nome: arq ? arq.name : null,
+        arquivo_tamanho: arq ? arq.size : null,
+        data_compra: f.data_compra.value,
+        numero: f.numero.value.trim(),
+        serie: f.serie.value.trim() || null,
+        emitente_nome: f.emitente_nome.value.trim() || null,
+        emitente_cnpj: f.emitente_cnpj.value.trim() || null,
+        cidade_carregamento: f.cidade_carregamento.value.trim() || null,
+        uf_carregamento: f.uf_carregamento.value.trim().toUpperCase() || null,
+        posto: f.posto.value,
+        caminhao_id: f.caminhao_id.value || null,
+        chave_acesso: f.chave_acesso.value.replace(/\D/g, "") || null,
+        valor_total_nota: ITENS_NOVOS.reduce(function(s,i){ return s + i.quantidade * i.preco_unitario; }, 0),
+        status: "pendente"
+      };
+
+      var r = await inserir("importacoes_nf", cab);
+      if (!r.ok){ alert("Não foi possível salvar:\n\n" + r.erro); btn.disabled = false; btn.textContent = "Salvar para conferência"; return; }
+
+      var id = r.dados[0].id;
+      for (var k = 0; k < ITENS_NOVOS.length; k++){
+        var it = ITENS_NOVOS[k];
+        await inserir("importacoes_nf_itens", {
+          importacao_id: id,
+          combustivel_id: it.combustivel_id,
+          descricao: it.descricao || null,
+          quantidade: it.quantidade,
+          preco_unitario: it.preco_unitario,
+          valor_total: 0
+        });
+      }
+
+      await recarregar();
+      flash("Nota salva. Confira os dados e aceite quando estiver certo.");
+      ir("importar");
+    };
+  }
+
+  // ---------- preencher a partir do texto do PDF ----------
+  function preencherDoTexto(texto){
+    var f = document.getElementById("fImport");
+    if (!f) return;
+    var t = texto.replace(/\s+/g, " ");
+
+    function achar(re){
+      var m = t.match(re);
+      return m ? m[1] || m[0] : null;
+    }
+
+    // CNPJ
+    var cnpj = achar(/(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})/);
+    if (cnpj) f.emitente_cnpj.value = cnpj;
+
+    // número da NF
+    var numero = achar(/N[UÚ]MERO\s*(?:DA\s*)?NF[-\s:E]*([\d.]+)/i) ||
+                 achar(/\bNF[-\s:]?e?\s*(\d{3}[.\s]?\d{3})/i);
+    if (numero) f.numero.value = numero.replace(/\D/g, "");
+
+    // data
+    var data = achar(/(\d{2})\/(\d{2})\/(\d{4})/);
+    if (data){
+      var m = t.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+      f.data_compra.value = m[3] + "-" + m[2] + "-" + m[1];
+    }
+
+    // chave de acesso (44 dígitos)
+    var chave = achar(/\b(\d{44})\b/);
+    if (chave) f.chave_acesso.value = chave;
+
+    // cidade
+    var cidade = achar(/MUNIC[IÍ]PIO[:\s]*([A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÁÉÍÓÚÂÊÔÃÕÇáéíóúâêôãõç\s]{2,30})/i);
+    if (cidade) f.cidade_carregamento.value = cidade.trim();
+
+    // produtos: linhas com litros
+    var achou = 0;
+    var reProd = /([A-Z0-9ÇÃÕÁÉÍÓÚÂÊÔ\s.,\/-]{8,60}?)\s+(\d{1,3}(?:\.\d{3})+,\d{2,3}|\d+,\d{2,3})\s+(\d{1,2},\d{2,4})/g;
+    var m2;
+    while ((m2 = reProd.exec(t)) !== null && achou < 8){
+      var desc = m2[1].trim();
+      var qtd = Number(m2[2].replace(/\./g, "").replace(",", "."));
+      var preco = Number(m2[3].replace(",", "."));
+      if (!(qtd > 100 && preco > 1)) continue;  // litros e reais plausíveis
+      var comb = adivinharCombustivel(desc);
+      ITENS_NOVOS.push({ descricao: desc, combustivel_id: comb, quantidade: qtd, preco_unitario: preco });
+      achou++;
+    }
+    desenharItens();
+  }
+
+  function adivinharCombustivel(desc){
+    var d = desc.toUpperCase();
+    var alvo = null;
+    if (/GASOLINA.*ADITIV/.test(d)) alvo = "Gasolina Aditivada";
+    else if (/GASOLINA/.test(d)) alvo = "Gasolina Comum";
+    else if (/ETANOL|ALCOOL/.test(d)) alvo = "Etanol Hidratado";
+    else if (/S10/.test(d)) alvo = "Diesel S10";
+    else if (/S500/.test(d)) alvo = "Diesel S500";
+    var c = DB.combustiveis.filter(function(x){ return x.nome === alvo; })[0];
+    return c ? c.id : (DB.combustiveis[0] ? DB.combustiveis[0].id : null);
+  }
+
+  // ---------- conferir / ver ----------
+  Array.prototype.forEach.call(host.querySelectorAll("[data-conferir]"), function(b){
+    b.onclick = function(){ abrirConferencia(b.getAttribute("data-conferir")); };
+  });
+  Array.prototype.forEach.call(host.querySelectorAll("[data-ver]"), function(b){
+    b.onclick = function(){ abrirConferencia(b.getAttribute("data-ver")); };
+  });
+}
+
+/* ---------- janela de conferência ---------- */
+async function abrirConferencia(id){
+  var imp = DB.importacoes.filter(function(x){ return x.id === id; })[0];
+  if (!imp) return;
+  var itens = itensDaImportacao(id);
+  var litros = itens.reduce(function(s,x){ return s + Number(x.quantidade || 0); }, 0);
+  var valor = itens.reduce(function(s,x){ return s + Number(x.valor_total || 0); }, 0);
+  var pendente = imp.status === "pendente";
+  var podeConferir = PODE("conferir_nf");
+
+  var caixa = document.getElementById("caixaConferir");
+  if (!caixa){
+    caixa = document.createElement("div");
+    caixa.id = "caixaConferir";
+    caixa.className = "modal-fundo";
+    document.body.appendChild(caixa);
+  }
+
+  var linhas = itens.map(function(i){
+    return '<tr><td>' + esc(i.descricao || "—") + '</td><td class="negrito">' + esc(combNome(i.combustivel_id)) + '</td>' +
+      '<td class="num">' + n2(i.quantidade) + '</td><td class="num">' + brl(i.preco_unitario) + '</td>' +
+      '<td class="num negrito">' + brl(i.valor_total) + '</td></tr>';
+  }).join("");
+
+  var link = imp.arquivo_path ? await linkDoPDF(imp.arquivo_path) : null;
+
+  caixa.innerHTML =
+    '<div class="modal-card" style="max-width:640px">' +
+      '<h3>NF ' + esc(imp.numero || "—") + (imp.serie ? ' · série ' + esc(imp.serie) : '') + '</h3>' +
+      '<p class="sub" style="margin-bottom:12px">' + esc(imp.emitente_nome || "—") +
+        (imp.emitente_cnpj ? ' · ' + esc(imp.emitente_cnpj) : '') +
+        ' · compra em ' + dataBR(imp.data_compra) +
+        (imp.cidade_carregamento ? ' · carregado em ' + esc(imp.cidade_carregamento) : '') + '</p>' +
+
+      '<div class="tabela-wrap"><table><thead><tr><th>Descrição</th><th>Produto</th>' +
+      '<th class="num">Qtd (L)</th><th class="num">R$/L</th><th class="num">Total</th></tr></thead>' +
+      '<tbody>' + (linhas || '<tr class="vazio-linha"><td colspan="5">Sem produtos.</td></tr>') + '</tbody></table></div>' +
+
+      '<p style="margin-top:10px;font-size:13px"><strong>' + lit(litros) + '</strong> · ' + brl(valor) + '</p>' +
+
+      (imp.status === "aceita"
+        ? '<div class="aviso-lista" style="margin-top:12px">Aceita em ' + dataBR(imp.data_descarga) +
+          ' — os litros entraram no estoque nesta data.</div>'
+        : '') +
+      (imp.status === "recusada"
+        ? '<div class="aviso-lista" style="margin-top:12px;border-color:#fecaca">Recusada: ' + esc(imp.motivo_recusa || "—") + '</div>'
+        : '') +
+
+      (link ? '<p style="margin-top:10px"><a href="' + link + '" target="_blank" rel="noopener" style="color:#1f6fb2;font-size:12.5px">Abrir o PDF da nota</a></p>' : '') +
+
+      (pendente && podeConferir
+        ? '<div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--linha)">' +
+            '<div class="campo"><label>Data do descarregamento (quando os litros entram no estoque)</label>' +
+            '<input type="date" id="inpDescarga" value="' + hojeISO() + '"></div>' +
+            '<div class="campo" style="margin-top:10px"><label>Posto de destino</label>' +
+            '<select id="selPostoImp">' + DB.postos.map(function(p){
+              return '<option' + (p.nome === imp.posto ? ' selected' : '') + '>' + esc(p.nome) + '</option>';
+            }).join("") + '</select></div>' +
+            '<div class="acoes-form" style="margin-top:14px">' +
+              '<button class="btn" id="btnAceitarImp">Aceitar e dar entrada</button>' +
+              '<button class="btn perigo" id="btnRecusarImp">Recusar</button>' +
+              '<button class="btn sec" id="btnFecharConf">Fechar</button>' +
+            '</div></div>'
+        : '<div class="acoes-form" style="margin-top:14px"><button class="btn sec" id="btnFecharConf">Fechar</button></div>') +
+    '</div>';
+
+  caixa.hidden = false;
+  caixa.style.display = "flex";
+  caixa.onclick = function(ev){ if (ev.target === caixa) caixa.hidden = true; };
+
+  document.getElementById("btnFecharConf").onclick = function(){ caixa.hidden = true; };
+
+  var ba = document.getElementById("btnAceitarImp");
+  if (ba) ba.onclick = async function(){
+    var desc = document.getElementById("inpDescarga").value;
+    if (!desc){ alert("Informe a data do descarregamento."); return; }
+    if (!confirm("Aceitar esta nota e dar entrada de " + lit(litros) + " no estoque em " + dataBR(desc) + "?")) return;
+    ba.disabled = true; ba.textContent = "Aceitando…";
+    var r = await aceitarImportacao(id, desc, document.getElementById("selPostoImp").value);
+    if (!r.ok){ alert("Não foi possível aceitar:\n\n" + r.erro); ba.disabled = false; ba.textContent = "Aceitar e dar entrada"; return; }
+    caixa.hidden = true;
+    await recarregar();
+    flash("Nota aceita. " + lit(litros) + " entraram no estoque.");
+    ir("importar");
+  };
+
+  var br = document.getElementById("btnRecusarImp");
+  if (br) br.onclick = async function(){
+    var motivo = prompt("Por que está recusando esta nota? (fica registrado)");
+    if (!motivo || !motivo.trim()) return;
+    br.disabled = true;
+    var r = await recusarImportacao(id, motivo.trim());
+    if (!r.ok){ alert("Não foi possível recusar:\n\n" + r.erro); br.disabled = false; return; }
+    caixa.hidden = true;
+    await recarregar();
+    flash("Nota recusada.");
+    ir("importar");
+  };
+}
+
+/* ============================================================
+   TELA: MEDIÇÃO DE ESTOQUE
+   Funcionário autorizado mede cada tanque. O sistema compara com
+   (medição anterior + compras do período − vendas do período).
+   ============================================================ */
+function telaMedicao(host){
+  var pode = PODE("medir_estoque");
+
+  var html = '<div class="cabecalho"><div><h2 class="titulo">Medição de estoque</h2>' +
+    '<p class="sub">Meça cada tanque. O sistema compara com a medição anterior mais as compras menos as vendas.</p></div></div>';
+
+  if (!pode){
+    html += '<div class="card" style="padding:18px"><p class="sub" style="margin:0">' +
+      'Só quem tem a permissão <strong>medir estoque</strong> pode usar esta tela.</p></div>';
+    host.innerHTML = html;
+    return;
+  }
+
+  var hoje = hojeISO();
+
+  // última medição de cada tanque
+  function ultimaDe(tanqueId){
+    var lista = (DB.medicoes || []).filter(function(m){ return m.tanque_id === tanqueId; })
+      .sort(function(a,b){ return a.data < b.data ? 1 : -1; });
+    return lista[0] || null;
+  }
+
+  html += '<div class="card" style="padding:16px;margin-bottom:14px">' +
+    '<h3 style="font-size:13.5px;margin-bottom:10px">Nova medição</h3>' +
+    '<div class="campo" style="max-width:220px;margin-bottom:14px">' +
+      '<label>Data da medição</label><input type="date" id="dataMedicao" value="' + hoje + '">' +
+    '</div>' +
+    '<div class="grade g1">';
+
+  var grupos = {};
+  DB.tanques.forEach(function(t){
+    (grupos[t.posto] = grupos[t.posto] || []).push(t);
+  });
+
+  Object.keys(grupos).sort().forEach(function(posto){
+    html += '<div style="margin-bottom:18px"><h4 style="font-size:12.5px;margin-bottom:8px;color:#334155">' +
+      esc(posto) + '</h4><div class="tabela-wrap"><table><thead><tr>' +
+      '<th>Tanque</th><th>Combustível</th><th class="num">Última medição</th>' +
+      '<th class="num">Litros medidos agora</th><th></th>' +
+      '</tr></thead><tbody>';
+
+    grupos[posto].forEach(function(t){
+      var u = ultimaDe(t.id);
+      html += '<tr data-tanque="' + t.id + '">' +
+        '<td class="negrito">' + esc(t.nome) + '</td>' +
+        '<td>' + esc(combNome(t.combustivel_id)) + '</td>' +
+        '<td class="num" style="font-size:12px">' +
+          (u ? n2(u.litros_medidos) + ' L<br><span style="color:#94a3b8">' + dataBR(u.data) + '</span>' : '—') +
+        '</td>' +
+        '<td class="num"><input class="input-medicao" data-tanque="' + t.id + '" inputmode="decimal" ' +
+          'placeholder="0,00" style="width:110px"></td>' +
+        '<td><button class="btn mini" data-medir="' + t.id + '">Registrar</button></td>' +
+      '</tr>';
+    });
+
+    html += '</tbody></table></div></div>';
+  });
+
+  html += '</div>';
+  html += '<div class="acoes-form" style="margin-top:6px">' +
+    '<button class="btn" id="btnMedirTodos">Registrar os tanques preenchidos</button></div>' +
+    '<p class="sub" style="margin-top:10px;font-size:11.5px">Deixe em branco o tanque que não foi medido.</p>' +
+    '</div>';
+
+  // histórico de medições com diferenças
+  var lista = (DB.medicoes || []).slice().sort(function(a,b){
+    return a.data < b.data ? 1 : (a.data > b.data ? -1 : 0);
+  }).slice(0, 120);
+
+  var corpo = lista.length ? lista.map(function(m){
+    var t = DB.tanques.filter(function(x){ return x.id === m.tanque_id; })[0];
+    var dif = m.diferenca === null || m.diferenca === undefined ? null : Number(m.diferenca);
+    var cor = dif === null ? "#94a3b8" : (Math.abs(dif) <= 30 ? "#166534" : (Math.abs(dif) <= 100 ? "#92400e" : "#991b1b"));
+    var fundo = dif === null ? "#e2e8f0" : (Math.abs(dif) <= 30 ? "#dcfce7" : (Math.abs(dif) <= 100 ? "#fef3c7" : "#fee2e2"));
+    return '<tr>' +
+      '<td>' + dataBR(m.data) + '</td>' +
+      '<td>' + esc(m.posto) + '</td>' +
+      '<td class="negrito">' + esc(t ? t.nome : "—") + '</td>' +
+      '<td class="num">' + n2(m.litros_esperados) + '</td>' +
+      '<td class="num negrito">' + n2(m.litros_medidos) + '</td>' +
+      '<td class="num"><span class="badge-papel" style="background:' + fundo + ';color:' + cor + '">' +
+        (dif === null ? "—" : (dif > 0 ? "+" : "") + n2(dif) + ' L') + '</span></td>' +
+      '<td class="num" style="font-size:11.5px;color:#94a3b8">' + n2(m.vendas_periodo) + ' / ' + n2(m.compras_periodo) + '</td>' +
+    '</tr>';
+  }).join("") : '<tr class="vazio-linha"><td colspan="7">Nenhuma medição registrada ainda.</td></tr>';
+
+  html += '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
+    '<th>Data</th><th>Posto</th><th>Tanque</th><th class="num">Esperado</th>' +
+    '<th class="num">Medido</th><th class="num">Diferença</th><th class="num">Vendas / Compras</th>' +
+    '</tr></thead><tbody>' + corpo + '</tbody></table></div></div>';
+
+  host.innerHTML = html;
+
+  function valorDo(id){
+    var inp = document.querySelector('[data-tanque="' + id + '"].input-medicao');
+    if (!inp) return null;
+    var txt = (inp.value || "").trim();
+    if (!txt) return null;
+    var v = toNum(txt);
+    return isNaN(v) ? null : v;
+  }
+
+  async function medir(tanqueId){
+    var litros = valorDo(tanqueId);
+    if (litros === null){ alert("Informe os litros medidos."); return; }
+    var data = document.getElementById("dataMedicao").value;
+    if (!data){ alert("Informe a data da medição."); return; }
+
+    var r = await registrarMedicao(tanqueId, data, litros, null);
+    if (!r.ok){ alert("Não foi possível registrar:\n\n" + r.erro); return; }
+
+    var d = r.dados;
+    if (d.primeira_medicao){
+      flash("Primeira medição deste tanque: " + lit(litros) + ". Serve de base para as próximas.");
+    } else {
+      var dif = Number(d.diferenca);
+      var sinal = dif > 0 ? "+" : "";
+      flash("Medido " + lit(litros) + " · esperado " + lit(d.esperado) + " · diferença " + sinal + n2(dif) + " L");
+    }
+    await recarregar();
+    ir("medicao");
+  }
+
+  Array.prototype.forEach.call(host.querySelectorAll("[data-medir]"), function(b){
+    b.onclick = function(){ medir(b.getAttribute("data-medir")); };
+  });
+
+  document.getElementById("btnMedirTodos").onclick = async function(){
+    var btn = this;
+    var preenchidos = DB.tanques.filter(function(t){ return valorDo(t.id) !== null; });
+    if (!preenchidos.length){ alert("Preencha pelo menos um tanque."); return; }
+    btn.disabled = true; btn.textContent = "Registrando…";
+    var ok = 0, erros = [];
+    for (var i = 0; i < preenchidos.length; i++){
+      var t = preenchidos[i];
+      var r = await registrarMedicao(t.id, document.getElementById("dataMedicao").value, valorDo(t.id), null);
+      if (r.ok) ok++; else erros.push(t.nome + ": " + r.erro);
+    }
+    btn.disabled = false; btn.textContent = "Registrar os tanques preenchidos";
+    if (erros.length) alert("Alguns não entraram:\n\n" + erros.join("\n"));
+    await recarregar();
+    flash(ok + " tanque(s) registrado(s).");
+    ir("medicao");
+  };
 }
 
 /* ============================================================
@@ -1936,6 +2571,7 @@ function telaCadastros(host){
     { id:"tanques", nome:"Tanques" },
     { id:"fornecedores", nome:"Fornecedores" },
     { id:"usuarios", nome:"Usuários" },
+    { id:"log", nome:"Log" },
     { id:"zerar", nome:"Zerar" },
     { id:"versoes", nome:"Versões" },
     { id:"backup", nome:"Backup" }
@@ -1953,6 +2589,7 @@ function telaCadastros(host){
 
   if (ABA_CAD === "precos") cadPrecos();
   else if (ABA_CAD === "usuarios") cadUsuarios();
+  else if (ABA_CAD === "log") cadLog();
   else if (ABA_CAD === "zerar") cadZerar();
   else if (ABA_CAD === "combustiveis") cadCombustiveis();
   else if (ABA_CAD === "tanques") cadTanques();
@@ -2300,6 +2937,49 @@ function cadUsuarios(){
   });
 }
 
+var LOG_CARREGADO = null;
+
+function cadLog(){
+  var c = document.getElementById("corpoCad");
+
+  if (!PODE("gerenciar_usuarios")){
+    c.innerHTML = '<div class="card" style="padding:18px"><p class="sub" style="margin:0">' +
+      'Só administradores veem o log do sistema.</p></div>';
+    return;
+  }
+
+  c.innerHTML = '<div class="card" style="padding:16px"><p class="sub" style="margin:0">Carregando o log…</p></div>';
+
+  carregarLog(300).then(function(r){
+    if (!r.ok){
+      c.innerHTML = '<div class="card" style="padding:16px"><p class="sub" style="margin:0">' +
+        'Não foi possível ler o log: ' + esc(r.erro) + '</p></div>';
+      return;
+    }
+    var linhas = r.dados.map(function(l){
+      var quando = l.quando ? new Date(l.quando).toLocaleString("pt-BR") : "—";
+      var cor = l.acao === "excluiu" ? "#991b1b" : (l.acao === "criou" ? "#166534" : "#334155");
+      var fundo = l.acao === "excluiu" ? "#fee2e2" : (l.acao === "criou" ? "#dcfce7" : "#e2e8f0");
+      return '<tr>' +
+        '<td style="white-space:nowrap;font-size:12px">' + esc(quando) + '</td>' +
+        '<td><span class="badge-papel" style="background:' + fundo + ';color:' + cor + '">' + esc(l.acao) + '</span></td>' +
+        '<td style="font-size:12px">' + esc(l.tabela) + '</td>' +
+        '<td style="white-space:normal;font-size:12px">' + esc(l.resumo || "—") + '</td>' +
+        '<td class="negrito" style="font-size:12px">' + esc(l.usuario_nome || "—") + '</td>' +
+      '</tr>';
+    }).join("");
+
+    c.innerHTML =
+      '<div class="aviso-lista">Tudo que é criado, alterado ou apagado fica registrado aqui, com autor e data. ' +
+      'Os lançamentos anteriores à criação do log constam como feitos pelo master.</div>' +
+      '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
+      '<th>Quando</th><th>O quê</th><th>Tabela</th><th>Registro</th><th>Quem</th>' +
+      '</tr></thead><tbody>' +
+      (linhas || '<tr class="vazio-linha"><td colspan="5">Nenhum registro ainda.</td></tr>') +
+      '</tbody></table></div></div>';
+  });
+}
+
 function cadZerar(){
   var c = document.getElementById("corpoCad");
 
@@ -2587,6 +3267,13 @@ async function abrirSistema(){
   document.getElementById("formLogin").hidden = true;
   try {
     await carregarPerfil();
+
+    // senha de primeiro acesso: troca obrigatória antes de qualquer coisa
+    if (USUARIO.precisa_trocar_senha){
+      mostrarTrocaObrigatoria();
+      return;
+    }
+
     DB = await carregarTudo();
     document.getElementById("quemEntrou").textContent = USUARIO.nome + " · " + USUARIO.papel;
     mostrarApp();
@@ -2599,6 +3286,66 @@ async function abrirSistema(){
   } finally {
     document.getElementById("carregando").hidden = true;
   }
+}
+
+function mostrarTrocaObrigatoria(){
+  document.getElementById("carregando").hidden = true;
+  var caixa = document.getElementById("trocaObrigatoria");
+  if (!caixa){
+    caixa = document.createElement("div");
+    caixa.id = "trocaObrigatoria";
+    caixa.className = "modal-fundo";
+    document.body.appendChild(caixa);
+  }
+  caixa.innerHTML =
+    '<div class="modal-card">' +
+      '<h3>Defina sua senha</h3>' +
+      '<p class="sub" style="margin-bottom:14px">Você entrou com a senha de primeiro acesso. ' +
+      'Escolha uma senha só sua — ela será pedida nas próximas entradas.</p>' +
+      '<form id="fTrocaObrig" class="form-linha" style="flex-direction:column">' +
+        '<div class="campo"><label>Nova senha</label>' +
+          '<input name="nova" type="password" placeholder="Mínimo de 8 caracteres" minlength="8" required autocomplete="new-password"></div>' +
+        '<div class="campo"><label>Repita a nova senha</label>' +
+          '<input name="conf" type="password" placeholder="Digite de novo" minlength="8" required autocomplete="new-password"></div>' +
+        '<p class="erro" id="erroTroca" hidden></p>' +
+        '<div class="acoes-form" style="margin-top:6px"><button class="btn" type="submit" style="width:100%">Salvar senha e entrar</button></div>' +
+      '</form>' +
+    '</div>';
+  caixa.hidden = false;
+  caixa.style.display = "flex";
+  caixa.onclick = function(){};  // não fecha clicando fora: é obrigatório
+
+  document.getElementById("fTrocaObrig").onsubmit = async function(ev){
+    ev.preventDefault();
+    var f = ev.target;
+    var erro = document.getElementById("erroTroca");
+    var btn = f.querySelector('button[type=submit]');
+    erro.hidden = true;
+
+    if (f.nova.value.length < 8){
+      erro.textContent = "A senha precisa ter pelo menos 8 caracteres."; erro.hidden = false; return;
+    }
+    if (f.nova.value !== f.conf.value){
+      erro.textContent = "As duas senhas não conferem."; erro.hidden = false; return;
+    }
+    if (f.nova.value === "postos27"){
+      erro.textContent = "Escolha uma senha diferente da senha de primeiro acesso."; erro.hidden = false; return;
+    }
+
+    btn.disabled = true; btn.textContent = "Salvando…";
+    var r = await trocarMinhaSenha(f.nova.value);
+    if (!r.ok){
+      erro.textContent = "Não foi possível trocar: " + r.erro;
+      erro.hidden = false; btn.disabled = false; btn.textContent = "Salvar senha e entrar";
+      return;
+    }
+    caixa.hidden = true;
+    flash("Senha alterada. Bem-vindo(a), " + USUARIO.nome + ".");
+    DB = await carregarTudo();
+    document.getElementById("quemEntrou").textContent = USUARIO.nome + " · " + USUARIO.papel;
+    mostrarApp();
+  };
+  document.getElementById("fTrocaObrig").nova.focus();
 }
 
 function sair(){
