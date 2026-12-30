@@ -1,0 +1,51 @@
+{
+  "name": "SCP — Sistema de Controle de Postos",
+  "short_name": "SCP",
+  "description": "Controle de vendas, compras, carradas e estoque do Auto Posto Icavel.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f1f5f9",
+  "theme_color": "#0f172a",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "categories": ["business", "productivity", "finance"],
+  "icons": [
+    {
+      "src": "icone-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icone-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Painel",
+      "short_name": "Painel",
+      "url": "./?tela=painel"
+    },
+    {
+      "name": "Lançar venda",
+      "short_name": "Venda",
+      "url": "./?tela=vendas"
+    },
+    {
+      "name": "Carradas",
+      "short_name": "Carradas",
+      "url": "./?tela=carradas"
+    }
+  ]
+}
