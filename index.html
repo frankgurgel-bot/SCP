@@ -582,7 +582,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.0.2";
+var VERSAO = "V 0.0.3";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -1509,7 +1509,18 @@ function codProduto(descricao){
   return "";
 }
 function codDoItem(i){
-  return i.codigo_produto || codProduto(i.descricao);
+  if (i.codigo_produto) return i.codigo_produto;
+  var porDesc = codProduto(i.descricao);
+  if (porDesc) return porDesc;
+  return codDoCombustivel(i.combustivel_id);
+}
+/* Código curto a partir do combustível do cadastro.
+   Mesma regra: ADITIV->GA, S10->S10, S500->S500, ET->ET, ARLA->ARLA,
+   GASOLINA->GC, DIESEL->DS. A ordem importa: ADITIV antes de GASOLINA. */
+function codDoCombustivel(id){
+  var c = (DB.combustiveis || []).filter(function(x){ return x.id === id; })[0];
+  if (!c) return "";
+  return codProduto(c.nome);
 }
 function badgeCod(cod){
   return cod
@@ -1546,11 +1557,11 @@ function telaImportar(host){
       '<p class="sub" style="margin-bottom:12px">Confira e corrija o que estiver errado antes de salvar.</p>' +
       '<form id="fImport" class="form-linha">' +
         '<div class="campo"><label>Data da compra</label><input name="data_compra" type="date" required></div>' +
-        '<div class="campo"><label>Número da NF</label><input name="numero" placeholder="602914" required></div>' +
-        '<div class="campo"><label>Série</label><input name="serie" placeholder="7" style="max-width:80px"></div>' +
-        '<div class="campo" style="flex:1.4"><label>Fornecedor</label><input name="emitente_nome" placeholder="PETROVIA"></div>' +
-        '<div class="campo"><label>CNPJ do fornecedor</label><input name="emitente_cnpj" placeholder="02.639.582/0001-86"></div>' +
-        '<div class="campo"><label>Cidade do carregamento</label><input name="cidade_carregamento" placeholder="Iguatu"></div>' +
+        '<div class="campo"><label>Número da NF</label><input name="numero" placeholder="ex.: 123456" required></div>' +
+        '<div class="campo"><label>Série</label><input name="serie" placeholder="ex.: 1" style="max-width:80px"></div>' +
+        '<div class="campo" style="flex:1.4"><label>Fornecedor</label><input name="emitente_nome" placeholder="nome do fornecedor"></div>' +
+        '<div class="campo"><label>CNPJ do fornecedor</label><input name="emitente_cnpj" placeholder="CNPJ do fornecedor"></div>' +
+        '<div class="campo"><label>Cidade do carregamento</label><input name="cidade_carregamento" placeholder="cidade do carregamento"></div>' +
         '<div class="campo"><label>UF</label><input name="uf_carregamento" maxlength="2" style="max-width:70px"></div>' +
         '<div class="campo"><label>Posto de destino</label><select name="posto" required>' +
           DB.postos.map(function(p){ return '<option>' + esc(p.nome) + '</option>'; }).join("") +
@@ -1562,15 +1573,14 @@ function telaImportar(host){
       '</form>' +
       '<h4 style="font-size:12.5px;margin:16px 0 8px">Produtos da nota</h4>' +
       '<div class="tabela-wrap"><table><thead><tr>' +
-        '<th>Descrição na nota</th><th>Cód.</th><th>Produto</th><th class="num">Qtd (L)</th><th class="num">R$/L</th><th class="num">Total</th><th></th>' +
+        '<th>Cód.</th><th>Produto</th><th class="num">Qtd (L)</th><th class="num">R$/L</th><th class="num">Total</th><th></th>' +
       '</tr></thead><tbody id="tbImpItens"></tbody></table></div>' +
       '<form class="form-linha" id="fAddItem" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--linha)">' +
-        '<div class="campo" style="flex:1.2"><label>Descrição</label><input name="descricao" placeholder="ONU 3475 GASOLINA TIPO C"></div>' +
         '<div class="campo"><label>Produto</label><select name="combustivel_id">' +
           DB.combustiveis.map(function(c){ return '<option value="' + c.id + '">' + esc(c.nome) + '</option>'; }).join("") +
         '</select></div>' +
-        '<div class="campo"><label>Qtd (L)</label><input name="quantidade" inputmode="decimal" placeholder="13000" required></div>' +
-        '<div class="campo"><label>R$/L</label><input name="preco_unitario" inputmode="decimal" placeholder="5,06" required></div>' +
+        '<div class="campo"><label>Qtd (L)</label><input name="quantidade" inputmode="decimal" placeholder="ex.: 5.000,00" required></div>' +
+        '<div class="campo"><label>R$/L</label><input name="preco_unitario" inputmode="decimal" placeholder="ex.: 5,00" required></div>' +
         '<div class="acoes-form"><button class="btn sec" type="submit">Adicionar produto</button></div>' +
       '</form>' +
       '<div class="acoes-form" style="margin-top:16px">' +
@@ -1617,7 +1627,6 @@ function telaImportar(host){
     if (!tb) return;
     tb.innerHTML = ITENS_NOVOS.length ? ITENS_NOVOS.map(function(it, ix){
       return '<tr>' +
-        '<td style="white-space:normal;font-size:12px">' + esc(it.descricao || "—") + '</td>' +
         '<td>' + badgeCod(codProduto(it.descricao)) + '</td>' +
         '<td class="negrito">' + esc(combNome(it.combustivel_id)) + '</td>' +
         '<td class="num">' + n2(it.quantidade) + '</td>' +
@@ -1625,7 +1634,7 @@ function telaImportar(host){
         '<td class="num negrito">' + brl(it.quantidade * it.preco_unitario) + '</td>' +
         '<td><button class="btn perigo mini" data-remover="' + ix + '">×</button></td>' +
       '</tr>';
-    }).join("") : '<tr class="vazio-linha"><td colspan="7">Nenhum produto. Adicione abaixo ou envie o PDF para o sistema tentar ler.</td></tr>';
+    }).join("") : '<tr class="vazio-linha"><td colspan="6">Nenhum produto. Adicione abaixo ou envie o PDF para o sistema tentar ler.</td></tr>';
 
     Array.prototype.forEach.call(tb.querySelectorAll("[data-remover]"), function(b){
       b.onclick = function(){ ITENS_NOVOS.splice(Number(b.getAttribute("data-remover")), 1); desenharItens(); };
@@ -1726,8 +1735,8 @@ function telaImportar(host){
         await inserir("importacoes_nf_itens", {
           importacao_id: id,
           combustivel_id: it.combustivel_id,
-          descricao: it.descricao || null,
-          codigo_produto: codProduto(it.descricao) || null,
+          descricao: combNome(it.combustivel_id) || it.descricao || null,
+          codigo_produto: codProduto(it.descricao) || codDoCombustivel(it.combustivel_id) || null,
           quantidade: it.quantidade,
           preco_unitario: it.preco_unitario,
           valor_total: 0
@@ -2027,7 +2036,6 @@ async function editarImportacao(id){
 
   function linhaItem(i, k){
     return '<tr data-k="' + k + '">' +
-      '<td><input class="inp-ed" data-campo="descricao" value="' + esc(i.descricao || "") + '" style="width:100%"></td>' +
       '<td class="td-cod">' + badgeCod(codDoItem(i)) + '</td>' +
       '<td><select class="inp-ed" data-campo="combustivel_id" style="width:100%">' +
         DB.combustiveis.map(function(c){
@@ -2066,11 +2074,10 @@ async function editarImportacao(id){
 
       '<h4 style="font-size:12.5px;margin:16px 0 8px">Produtos da nota</h4>' +
       '<div class="tabela-wrap"><table><thead><tr>' +
-        '<th>Descrição na nota</th><th>Cód.</th><th>Produto</th><th class="num">Qtd (L)</th><th class="num">R$/L</th><th></th>' +
+        '<th>Cód.</th><th>Produto</th><th class="num">Qtd (L)</th><th class="num">R$/L</th><th></th>' +
       '</tr></thead><tbody id="tbEdItens">' + itens.map(linhaItem).join("") + '</tbody></table></div>' +
 
       '<form class="form-linha" id="fAddEd" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--linha)">' +
-        '<div class="campo" style="flex:1.4"><label>Descrição</label><input name="descricao" placeholder="ONU 3475 GASOLINA TIPO C"></div>' +
         '<div class="campo"><label>Produto</label><select name="combustivel_id">' +
           DB.combustiveis.map(function(c){ return '<option value="' + c.id + '">' + esc(c.nome) + '</option>'; }).join("") +
         '</select></div>' +
@@ -2090,11 +2097,11 @@ async function editarImportacao(id){
   caixa.onclick = function(ev){ if (ev.target === caixa) caixa.hidden = true; };
   document.getElementById("btnFecharEdImp").onclick = function(){ caixa.hidden = true; };
 
-  // o código do produto se atualiza enquanto digita a descrição
-  caixa.querySelectorAll('#tbEdItens [data-campo="descricao"]').forEach(function(inp){
-    inp.oninput = function(){
-      var td = inp.closest("tr").querySelector(".td-cod");
-      if (td) td.innerHTML = badgeCod(codProduto(inp.value));
+  // o código do produto acompanha o combustível escolhido
+  caixa.querySelectorAll('#tbEdItens [data-campo="combustivel_id"]').forEach(function(sel){
+    sel.onchange = function(){
+      var td = sel.closest("tr").querySelector(".td-cod");
+      if (td) td.innerHTML = badgeCod(codDoCombustivel(sel.value));
     };
   });
 
@@ -2154,8 +2161,8 @@ async function editarImportacao(id){
     var total = 0;
     for (var k = 0; k < linhas.length; k++){
       var tr = linhas[k];
-      var desc = tr.querySelector('[data-campo="descricao"]').value.trim();
       var comb = tr.querySelector('[data-campo="combustivel_id"]').value;
+      var desc = combNome(comb);
       var q = toNum(tr.querySelector('[data-campo="quantidade"]').value);
       var pr = toNum(tr.querySelector('[data-campo="preco_unitario"]').value);
       if (!q || q <= 0 || !pr || pr <= 0) continue;
@@ -2200,7 +2207,7 @@ async function abrirConferencia(id){
   }
 
   var linhas = itens.map(function(i){
-    return '<tr><td>' + esc(i.descricao || "—") + '</td><td>' + badgeCod(codDoItem(i)) + '</td>' +
+    return '<tr><td>' + badgeCod(codDoItem(i)) + '</td>' +
       '<td class="negrito">' + esc(combNome(i.combustivel_id)) + '</td>' +
       '<td class="num">' + n2(i.quantidade) + '</td><td class="num">' + brl(i.preco_unitario) + '</td>' +
       '<td class="num negrito">' + brl(i.valor_total) + '</td></tr>';
@@ -2216,9 +2223,9 @@ async function abrirConferencia(id){
         ' · compra em ' + dataBR(imp.data_compra) +
         (imp.cidade_carregamento ? ' · carregado em ' + esc(imp.cidade_carregamento) : '') + '</p>' +
 
-      '<div class="tabela-wrap"><table><thead><tr><th>Descrição</th><th>Cód.</th><th>Produto</th>' +
+      '<div class="tabela-wrap"><table><thead><tr><th>Cód.</th><th>Produto</th>' +
       '<th class="num">Qtd (L)</th><th class="num">R$/L</th><th class="num">Total</th></tr></thead>' +
-      '<tbody>' + (linhas || '<tr class="vazio-linha"><td colspan="6">Sem produtos.</td></tr>') + '</tbody></table></div>' +
+      '<tbody>' + (linhas || '<tr class="vazio-linha"><td colspan="5">Sem produtos.</td></tr>') + '</tbody></table></div>' +
 
       '<p style="margin-top:10px;font-size:13px"><strong>' + lit(litros) + '</strong> · ' + brl(valor) + '</p>' +
       (function(){
@@ -2644,11 +2651,11 @@ function telaCarradaDetalhe(host, id){
     html += '<div class="card" style="padding:16px;margin-bottom:14px">' +
       '<h3 style="font-size:13.5px;margin-bottom:10px">Adicionar nota fiscal</h3>' +
       '<form id="fNota" class="form-linha">' +
-        '<div class="campo"><label>Número da NF</label><input name="numero" placeholder="602914" required></div>' +
-        '<div class="campo"><label>Série</label><input name="serie" placeholder="7" style="max-width:80px"></div>' +
+        '<div class="campo"><label>Número da NF</label><input name="numero" placeholder="ex.: 123456" required></div>' +
+        '<div class="campo"><label>Série</label><input name="serie" placeholder="ex.: 1" style="max-width:80px"></div>' +
         '<div class="campo"><label>Emissão</label><input name="data_emissao" type="date"></div>' +
-        '<div class="campo"><label>Emitente</label><input name="emitente_nome" placeholder="PETROVIA"></div>' +
-        '<div class="campo"><label>CNPJ do emitente</label><input name="emitente_cnpj" placeholder="02.639.582/0001-86"></div>' +
+        '<div class="campo"><label>Emitente</label><input name="emitente_nome" placeholder="nome do fornecedor"></div>' +
+        '<div class="campo"><label>CNPJ do emitente</label><input name="emitente_cnpj" placeholder="CNPJ do fornecedor"></div>' +
         '<div class="campo" style="flex:2"><label>Chave de acesso (44 dígitos)</label><input name="chave_acesso" inputmode="numeric"></div>' +
         '<div class="acoes-form"><button class="btn" type="submit">Adicionar nota</button></div>' +
       '</form></div>';
@@ -2677,7 +2684,7 @@ function telaCarradaDetalhe(host, id){
 
     if (itens.length){
       html += '<div class="tabela-wrap" style="margin-top:10px"><table><thead><tr>' +
-        '<th>Cód.</th><th>Produto</th><th>Descrição na nota</th><th class="num">Qtd (L)</th>' +
+        '<th>Cód.</th><th>Produto</th><th class="num">Qtd (L)</th>' +
         '<th class="num">R$/L</th><th class="num">Total</th>' + (pode ? '<th></th>' : '') +
         '</tr></thead><tbody>' + itens.map(function(i){
           return '<tr>' +
@@ -2696,13 +2703,11 @@ function telaCarradaDetalhe(host, id){
 
     if (pode && !c.fechada){
       html += '<form class="form-linha" data-formitem="' + n.id + '" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--linha)">' +
-        '<div class="campo" style="flex:1.4"><label>Descrição na nota</label>' +
-          '<input name="descricao" placeholder="Ex.: ONU 3475 GASOLINA TIPO C"></div>' +
         '<div class="campo"><label>Produto</label><select name="combustivel_id">' +
           DB.combustiveis.map(function(x){ return '<option value="' + x.id + '">' + esc(x.nome) + '</option>'; }).join("") +
         '</select></div>' +
-        '<div class="campo"><label>Qtd (L)</label><input name="quantidade" inputmode="decimal" placeholder="13000" required></div>' +
-        '<div class="campo"><label>R$/L</label><input name="preco_unitario" inputmode="decimal" placeholder="5,06" required></div>' +
+        '<div class="campo"><label>Qtd (L)</label><input name="quantidade" inputmode="decimal" placeholder="ex.: 5.000,00" required></div>' +
+        '<div class="campo"><label>R$/L</label><input name="preco_unitario" inputmode="decimal" placeholder="ex.: 5,00" required></div>' +
         '<div class="acoes-form"><button class="btn sec" type="submit">Lançar produto</button></div>' +
       '</form>';
     }
