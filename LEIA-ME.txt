@@ -1,0 +1,127 @@
+# SCP — o que subir e onde
+
+Versão: **V 0.0.12** · cache do service worker: **scp-v13**
+
+Nesta rodada entraram três coisas: o cadastro de posto e de tanque
+refeitos, a medição diária dos tanques e dois botões provisórios de teste
+na tela Importar NF.
+
+---
+
+## 1. No GitHub (repo `frankgurgel-bot/SCP`, branch `main`, pasta raiz)
+
+São **8 arquivos**, todos soltos na raiz, sem subpasta. Estão na pasta `web/`.
+
+| Arquivo | O que é |
+|---|---|
+| `index.html` | o sistema inteiro (294.656 bytes) |
+| `sw.js` | service worker (cache **scp-v13**) |
+| `manifest.webmanifest` | nome, ícone e cor do app |
+| `icone-192.png` | ícone pequeno |
+| `icone-512.png` | ícone grande |
+| `maskable-512.png` | ícone Android |
+| `apple-touch-icon.png` | ícone do iPhone |
+| `favicon-32.png` | ícone da aba |
+
+**O `sw.js` é o que costuma ficar para trás.** Se ele não for substituído, o
+navegador continua servindo a versão antiga, mesmo com o `index.html` certo.
+
+### Como saber se subiu certo
+
+Abra `https://frankgurgel-bot.github.io/SCP/sw.js` no navegador.
+A primeira linha tem de dizer `var CACHE = "scp-v13";`.
+Se disser `scp-v12` ou menor, o `sw.js` não subiu.
+
+Depois abra o sistema e aperte **Ctrl + Shift + R**. O selo tem de mostrar
+**V 0.0.12**.
+
+---
+
+## 2. No Supabase (SQL Editor) — nesta ordem
+
+| Ordem | Arquivo | O que faz |
+|---|---|---|
+| 1º | `18-apagar-e-corrigir.sql` | apaga NFs, carradas e compras; conserta a carrada automática e a entrada no estoque |
+| 2º | `19-posto-tanque-medicao.sql` | posto com endereço e contato, tanque ligado ao posto, medição diária |
+| 3º | `20-botoes-teste.sql` | as funções dos dois botões provisórios |
+
+O 18 **apaga** toda NF, carrada e compra, e zera o estoque dos tanques. Se já
+rodou antes, não precisa rodar de novo. O 19 e o 20 não apagam nada.
+
+---
+
+## 3. Cadastro de posto
+
+Agora o posto é só a empresa:
+
+- nome do posto (como aparece no sistema)
+- razão social
+- CNPJ e inscrição estadual
+- endereço completo: rua, número, complemento, bairro, cidade, UF, CEP
+- contato: telefone, e-mail, responsável
+
+A lista mostra o endereço completo numa linha e quantos tanques o posto tem.
+O sistema monta o endereço sozinho para relatório e nota.
+
+---
+
+## 4. Cadastro de tanque
+
+Ficou como você descreveu: **o tanque, o produto, a capacidade em litros e o
+posto**. O campo "mínimo" saiu.
+
+- O posto vem do cadastro, não é digitado: se o posto mudar de nome, o tanque
+  acompanha.
+- O tanque não pode repetir o nome dentro do mesmo posto.
+- A lista mostra a capacidade, o estoque da última medição e há quanto tempo o
+  tanque não é medido ("hoje", "há 3d", "nunca medido").
+- Tanque que já tem medição não pode ser excluído — para não perder o
+  histórico.
+
+---
+
+## 5. Medição diária
+
+A tela mostra, no topo, o painel do dia: quantos tanques já foram medidos e
+quantos faltam, com o selo "dia completo" quando fecha tudo.
+
+Abaixo, uma tabela com posto, tanque, produto, capacidade, estoque medido, o
+percentual cheio e o estado da medição de hoje.
+
+Você preenche os litros de cada tanque e clica em **Registrar os tanques
+preenchidos**: tudo entra de uma vez, ou nada entra. Se algum valor passar da
+capacidade do tanque, o sistema avisa e pede confirmação antes de gravar.
+
+A conta da diferença é: **medição anterior + compras do período − vendas do
+período**. Quando o posto tem dois tanques do mesmo produto, o movimento é
+dividido entre eles, para a mesma venda não ser contada duas vezes.
+
+---
+
+## 6. Os dois botões provisórios
+
+Na tela **Importar NF**, num quadro amarelo tracejado:
+
+- **Apagar todas as compras** — limpa a tabela de compras. As NFs importadas,
+  as carradas e os PDFs **ficam**.
+- **Apagar todas as vendas** — limpa só os lançamentos de venda.
+
+Os dois pedem a palavra **APAGAR** para confirmar. Nenhum dos dois toca em
+posto, tanque, caminhão, combustível, fornecedor, usuário, preço, medição ou
+no histórico de litros da planilha. O estoque do tanque também não muda: quem
+manda no estoque é a régua.
+
+São provisórios — quando você terminar de arrumar os dados, eu tiro.
+
+---
+
+## 7. Sequência para começar a testar
+
+1. Rode os SQLs **18, 19, 20** no Supabase.
+2. Suba os **8 arquivos** no GitHub e abra com **Ctrl + Shift + R**.
+3. Cadastre o **posto** com endereço e contato (menu Postos).
+4. Cadastre os **tanques**: tanque, produto, capacidade, posto.
+5. Faça a **primeira medição** de todos os tanques — é ela que vira a base.
+6. Importe as **NFs de compra** e confira; o estoque entra no aceite.
+7. Lance as **vendas** da planilha.
+8. Medição do dia seguinte: a diferença passa a aparecer.

@@ -234,7 +234,7 @@ tbody tr:hover{background:#f8fafc}
       </div>
     </div>
 
-    <p class="rodape-versao"><span id="versaoLogin">V 0.0.12</span> · <span id="quemEntrou"></span></p>
+    <p class="rodape-versao"><span id="versaoLogin">V 0.0.10</span> · <span id="quemEntrou"></span></p>
   </div>
 </div>
 
@@ -650,28 +650,6 @@ async function linkDoPDF(path){
 /* Cria as carradas a partir das notas importadas, uma por data,
    numeradas da mais antiga para a mais nova. Devolve também as
    carradas que ficaram incompletas, com quanto falta. */
-/* PROVISÓRIO: apaga só a tabela de compras. */
-async function apagarComprasTodas(){
-  var r = await CLIENTE.rpc("apagar_compras_todas", { p_confirmacao: "APAGAR" });
-  if (r.error) return { ok:false, erro: r.error.message };
-  return { ok:true, dados: r.data };
-}
-
-/* PROVISÓRIO: apaga só a tabela de vendas. */
-async function apagarVendasTodas(){
-  var r = await CLIENTE.rpc("apagar_vendas_todas", { p_confirmacao: "APAGAR" });
-  if (r.error) return { ok:false, erro: r.error.message };
-  return { ok:true, dados: r.data };
-}
-
-/* Apaga as NFs importadas, as carradas, as notas, as compras e zera
-   o estoque dos tanques. Exige a permissão de excluir lançamentos. */
-async function apagarTudo(){
-  var r = await CLIENTE.rpc("apagar_tudo", { p_confirmacao: "APAGAR" });
-  if (r.error) return { ok:false, erro: r.error.message };
-  return { ok:true, dados: r.data };
-}
-
 async function agruparImportacoes(){
   var r = await CLIENTE.rpc("agrupar_importacoes");
   if (r.error) return { ok:false, erro: r.error.message };
@@ -698,13 +676,6 @@ async function aceitarImportacao(id, descarga, posto){
   var r = await CLIENTE.rpc("aceitar_importacao", {
     p_importacao: id, p_descarga: descarga, p_posto: posto
   });
-  if (r.error) return { ok:false, erro: r.error.message };
-  return { ok:true, dados: r.data };
-}
-
-/* Mede vários tanques no mesmo dia, numa transação: ou entra tudo, ou nada. */
-async function registrarMedicoesDia(data, itens){
-  var r = await CLIENTE.rpc("registrar_medicoes_dia", { p_data: data, p_itens: itens });
   if (r.error) return { ok:false, erro: r.error.message };
   return { ok:true, dados: r.data };
 }
@@ -800,7 +771,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.0.12";
+var VERSAO = "V 0.0.10";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -1349,18 +1320,6 @@ function ligarOrdenacao(host){
 /* ============================================================
    TELA: POSTOS
    ============================================================ */
-/* Endereço completo do posto numa linha, igual ao banco. */
-function enderecoDoPosto(p){
-  var cidadeUf = [p.cidade, p.uf].filter(Boolean).join("/");
-  var partes = [p.endereco, p.numero, p.complemento, p.bairro, cidadeUf,
-                p.cep ? "CEP " + p.cep : ""].filter(Boolean);
-  return partes.length ? partes.join(", ") : "—";
-}
-function contatoDoPosto(p){
-  var partes = [p.telefone, p.email, p.responsavel].filter(Boolean);
-  return partes.length ? partes.join(" · ") : "—";
-}
-
 function telaPostos(host){
   var pode = PODE("gerenciar_cadastros");
 
@@ -1371,46 +1330,30 @@ function telaPostos(host){
     html += '<div class="card" style="padding:16px;margin-bottom:14px">' +
       '<h3 style="font-size:13.5px;margin-bottom:10px">Novo posto</h3>' +
       '<form id="fPosto" class="form-linha">' +
-        '<div class="campo" style="flex:1.6"><label>Nome do posto</label>' +
-          '<input name="nome" placeholder="Ex.: Auto Posto Icavel — Iguatu" required></div>' +
-        '<div class="campo" style="flex:1.6"><label>Razão social</label>' +
-          '<input name="razao_social" placeholder="razão social da empresa"></div>' +
+        '<div class="campo"><label>Nome</label><input name="nome" placeholder="Ex.: Auto Posto Icavel — Iguatu" required></div>' +
         '<div class="campo"><label>CNPJ</label><input name="cnpj" placeholder="00.000.000/0000-00"></div>' +
         '<div class="campo"><label>Inscrição estadual</label><input name="ie"></div>' +
-        '<div class="campo" style="flex:1.6"><label>Endereço (rua/avenida)</label><input name="endereco"></div>' +
-        '<div class="campo"><label>Número</label><input name="numero" style="max-width:90px"></div>' +
-        '<div class="campo"><label>Complemento</label><input name="complemento"></div>' +
-        '<div class="campo"><label>Bairro</label><input name="bairro"></div>' +
         '<div class="campo"><label>Cidade</label><input name="cidade"></div>' +
         '<div class="campo"><label>UF</label><input name="uf" maxlength="2" style="max-width:70px"></div>' +
-        '<div class="campo"><label>CEP</label><input name="cep" placeholder="00000-000"></div>' +
-        '<div class="campo"><label>Telefone</label><input name="telefone" placeholder="(88) 99999-0000"></div>' +
-        '<div class="campo" style="flex:1.3"><label>E-mail</label><input name="email" type="email"></div>' +
-        '<div class="campo" style="flex:1.3"><label>Responsável</label><input name="responsavel"></div>' +
-        '<div class="acoes-form"><button class="btn" type="submit">Adicionar posto</button></div>' +
+        '<div class="acoes-form"><button class="btn" type="submit">Adicionar</button></div>' +
       '</form></div>';
   }
 
   var linhas = DB.postos.map(function(p){
-    var tanquesDoPosto = (DB.tanques || []).filter(function(t){
-      return t.posto_id ? t.posto_id === p.id : t.posto === p.nome;
-    });
     return '<tr>' +
       '<td class="negrito">' + esc(p.nome) + '</td>' +
       '<td>' + esc(p.cnpj || "—") + '</td>' +
-      '<td style="font-size:11.5px">' + esc(enderecoDoPosto(p)) + '</td>' +
-      '<td style="font-size:11.5px">' + esc(contatoDoPosto(p)) + '</td>' +
-      '<td class="num">' + tanquesDoPosto.length + '</td>' +
+      '<td>' + esc(p.ie || "—") + '</td>' +
+      '<td>' + esc([p.cidade, p.uf].filter(Boolean).join("/") || "—") + '</td>' +
       '<td>' + (p.ativo === false ? "desativado" : "ativo") + '</td>' +
       (pode ? '<td><button class="btn perigo mini" data-delposto="' + p.id + '">Excluir</button></td>' : '') +
     '</tr>';
   }).join("");
 
   html += '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
-    '<th>Posto</th><th>CNPJ</th><th>Endereço</th><th>Contato</th>' +
-    '<th class="num">Tanques</th><th>Situação</th>' +
+    '<th>Posto</th><th>CNPJ</th><th>Inscrição estadual</th><th>Cidade/UF</th><th>Situação</th>' +
     (pode ? '<th></th>' : '') + '</tr></thead><tbody>' +
-    (DB.postos.length ? linhas : '<tr class="vazio-linha"><td colspan="7">Nenhum posto cadastrado.</td></tr>') +
+    (DB.postos.length ? linhas : '<tr class="vazio-linha"><td colspan="6">Nenhum posto cadastrado.</td></tr>') +
     '</tbody></table></div></div>';
 
   host.innerHTML = html;
@@ -1421,21 +1364,8 @@ function telaPostos(host){
     var btn = ev.target.querySelector('button[type=submit]');
     btn.disabled = true;
     gravar("postos", {
-      nome: f.nome.value.trim(),
-      razao_social: f.razao_social.value.trim() || null,
-      cnpj: f.cnpj.value.trim() || null,
-      ie: f.ie.value.trim() || null,
-      endereco: f.endereco.value.trim() || null,
-      numero: f.numero.value.trim() || null,
-      complemento: f.complemento.value.trim() || null,
-      bairro: f.bairro.value.trim() || null,
-      cidade: f.cidade.value.trim() || null,
-      uf: f.uf.value.trim().toUpperCase() || null,
-      cep: f.cep.value.trim() || null,
-      telefone: f.telefone.value.trim() || null,
-      email: f.email.value.trim() || null,
-      responsavel: f.responsavel.value.trim() || null,
-      ativo: true
+      nome: f.nome.value.trim(), cnpj: f.cnpj.value.trim(), ie: f.ie.value.trim(),
+      cidade: f.cidade.value.trim(), uf: f.uf.value.trim().toUpperCase(), ativo: true
     }, "Posto cadastrado", btn, function(){ ir("postos"); });
   };
 
@@ -2310,10 +2240,7 @@ function desenharLote(){
     document.getElementById("nomeArquivo").textContent = "";
 
     await recarregar();
-    var carAbertas = (DB.carradas || []).filter(function(c){ return !c.fechada; });
-    flash(ok + " nota(s) importada(s)" + (falhas.length ? " · " + falhas.length + " falhou(aram)" : "") +
-          " · " + carAbertas.length + " carrada(s) aberta(s)" +
-          (carAbertas.length ? ": " + carAbertas.map(function(c){ return "C" + (c.codigo || "?"); }).join(", ") : "") + ".");
+    flash(ok + " nota(s) importada(s)" + (falhas.length ? " · " + falhas.length + " falhou(aram)" : "") + ".");
     if (falhas.length) alert("Estas não entraram:\n\n" + falhas.join("\n"));
     ir("importar");
   };
@@ -2326,28 +2253,6 @@ function telaImportar(host){
 
   var html = '<div class="cabecalho"><div><h2 class="titulo">Importar NF</h2>' +
     '<p class="sub">Envie o PDF da nota. O sistema lê os dados, você confere e informa o descarregamento.</p></div></div>';
-
-  // ---- BOTÕES PROVISÓRIOS DE TESTE ----
-  // Servem para começar do zero quantas vezes for preciso enquanto
-  // os dados estão sendo arrumados. Apagam só o movimento.
-  if (PODE("excluir_lancamentos")){
-    var lv = DB.vendas.length;
-    var lc = DB.compras.length;
-    html += '<div class="card" style="padding:16px;margin-bottom:14px;border:1px dashed #f59e0b;background:#fffbeb">' +
-      '<h3 style="font-size:13.5px;margin-bottom:6px;color:#92400e">Botões provisórios de teste</h3>' +
-      '<p class="sub" style="margin-bottom:12px">Para você começar de novo enquanto arruma os dados. ' +
-      'Apagam <strong>só o movimento</strong> — nunca o cadastro nem as medições.</p>' +
-      '<div class="acoes-form">' +
-        '<button class="btn perigo" id="btnApagarCompras">Apagar todas as compras (' + n0(lc) + ')</button>' +
-        '<button class="btn perigo" id="btnApagarVendas">Apagar todas as vendas (' + n0(lv) + ')</button>' +
-      '</div>' +
-      '<p class="sub" style="margin-top:10px;font-size:11.5px">' +
-      'Apagar as <strong>compras</strong> limpa o que veio de nota fiscal e o que foi lançado à mão nas compras. ' +
-      'As NFs importadas, as carradas e os PDFs <strong>ficam</strong>. ' +
-      'Apagar as <strong>vendas</strong> limpa só os lançamentos de venda. ' +
-      'O estoque dos tanques não muda: quem manda no estoque é a medição na régua.</p>' +
-      '</div>';
-  }
 
   if (pode){
     html += '<div class="card" style="padding:16px;margin-bottom:14px">' +
@@ -2435,42 +2340,6 @@ function telaImportar(host){
     '</tr></thead><tbody>' + corpo + '</tbody></table></div></div>';
 
   host.innerHTML = html;
-
-  // ---------- botões provisórios de teste ----------
-  var bac = document.getElementById("btnApagarCompras");
-  if (bac) bac.onclick = async function(){
-    if (!confirm("APAGAR TODAS AS COMPRAS?\n\n" +
-      "Serão apagadas " + n0(DB.compras.length) + " compra(s).\n\n" +
-      "As NFs importadas, as carradas e os PDFs ficam.\n" +
-      "O cadastro e as medições não são tocados.\n\nNão tem como desfazer.")) return;
-    var d = prompt("Para confirmar, digite APAGAR em letras maiúsculas:");
-    if (d !== "APAGAR"){ alert("Operação cancelada."); return; }
-
-    bac.disabled = true; bac.textContent = "Apagando…";
-    var r = await apagarComprasTodas();
-    if (!r.ok){ alert("Não foi possível apagar:\n\n" + r.erro); bac.disabled = false; return; }
-    await recarregar();
-    flash("Apagadas " + r.dados.compras_apagadas + " compra(s) · " +
-          lit(r.dados.litros_apagados) + " · " + brl(r.dados.valor_apagado));
-    ir("importar");
-  };
-
-  var bav = document.getElementById("btnApagarVendas");
-  if (bav) bav.onclick = async function(){
-    if (!confirm("APAGAR TODAS AS VENDAS?\n\n" +
-      "Serão apagadas " + n0(DB.vendas.length) + " venda(s).\n\n" +
-      "O cadastro e as medições não são tocados.\n\nNão tem como desfazer.")) return;
-    var d = prompt("Para confirmar, digite APAGAR em letras maiúsculas:");
-    if (d !== "APAGAR"){ alert("Operação cancelada."); return; }
-
-    bav.disabled = true; bav.textContent = "Apagando…";
-    var r = await apagarVendasTodas();
-    if (!r.ok){ alert("Não foi possível apagar:\n\n" + r.erro); bav.disabled = false; return; }
-    await recarregar();
-    flash("Apagadas " + r.dados.vendas_apagadas + " venda(s) · " +
-          lit(r.dados.litros_apagados) + " · " + brl(r.dados.valor_apagado));
-    ir("importar");
-  };
 
   // ---------- estados da importação em andamento ----------
   window.ITENS_NOVOS = window.ITENS_NOVOS || [];
@@ -2597,12 +2466,7 @@ function telaImportar(host){
       }
 
       await recarregar();
-      var entrou = (DB.importacoes || []).filter(function(x){ return x.id === id; })[0];
-      var carEnt = entrou && entrou.carrada_id
-        ? (DB.carradas || []).filter(function(c){ return c.id === entrou.carrada_id; })[0]
-        : null;
-      flash("Nota salva" + (carEnt && carEnt.codigo ? " na carrada C" + carEnt.codigo : "") +
-            ". Confira os dados e aceite quando estiver certo.");
+      flash("Nota salva. Confira os dados e aceite quando estiver certo.");
       ir("importar");
     };
   }
@@ -3299,9 +3163,8 @@ async function abrirConferencia(id){
 function telaMedicao(host){
   var pode = PODE("medir_estoque");
 
-  var html = '<div class="cabecalho"><div><h2 class="titulo">Medição diária dos tanques</h2>' +
-    '<p class="sub">Meça cada tanque uma vez por dia. O sistema compara com a medição anterior, ' +
-    'mais as compras, menos as vendas do período.</p></div></div>';
+  var html = '<div class="cabecalho"><div><h2 class="titulo">Medição de estoque</h2>' +
+    '<p class="sub">Meça cada tanque. O sistema compara com a medição anterior mais as compras menos as vendas.</p></div></div>';
 
   if (!pode){
     html += '<div class="card" style="padding:18px"><p class="sub" style="margin:0">' +
@@ -3310,66 +3173,7 @@ function telaMedicao(host){
     return;
   }
 
-  if (!DB.tanques.length){
-    html += '<div class="card" style="padding:18px"><p class="sub" style="margin:0">' +
-      'Nenhum tanque cadastrado. Vá em <strong>Cadastros → Tanques</strong> e cadastre o tanque, ' +
-      'o produto, a capacidade e o posto.</p></div>';
-    host.innerHTML = html;
-    return;
-  }
-
   var hoje = hojeISO();
-
-  // ---- painel do dia: quem já mediu e quem falta ----
-  var medidosHoje = {}, faltaHoje = 0, ativosHoje = 0;
-  DB.tanques.forEach(function(t){
-    if (t.ativo === false) return;
-    ativosHoje++;
-    var m = (DB.medicoes || []).filter(function(x){
-      return x.tanque_id === t.id && x.data === hoje;
-    })[0];
-    if (m) medidosHoje[t.id] = m; else faltaHoje++;
-  });
-
-  var corDia = faltaHoje === 0 ? "#166534" : (medidosHoje && Object.keys(medidosHoje).length ? "#92400e" : "#991b1b");
-  var fundoDia = faltaHoje === 0 ? "#dcfce7" : (Object.keys(medidosHoje).length ? "#fef3c7" : "#fee2e2");
-
-  html += '<div class="card" style="padding:16px;margin-bottom:14px;border-left:3px solid ' + corDia + '">' +
-    '<div class="user-topo" style="margin-bottom:0"><div>' +
-    '<h3 style="font-size:13.5px;margin-bottom:4px">Medição de hoje — ' + dataBR(hoje) + '</h3>' +
-    '<p class="sub" style="margin:0">' +
-      (faltaHoje === 0
-        ? 'Todos os ' + ativosHoje + ' tanques foram medidos hoje. ✓'
-        : (Object.keys(medidosHoje).length === 0
-            ? 'Nenhum tanque medido hoje. Faltam os ' + ativosHoje + '.'
-            : (ativosHoje - faltaHoje) + ' de ' + ativosHoje + ' medidos · faltam ' + faltaHoje)) +
-    '</p></div>' +
-    '<span class="badge-papel" style="background:' + fundoDia + ';color:' + corDia + '">' +
-      (faltaHoje === 0 ? 'dia completo' : faltaHoje + ' pendente(s)') + '</span>' +
-    '</div></div>';
-
-  // estoque por tanque, do jeito que o dono quer ver
-  var resumo = DB.tanques.filter(function(t){ return t.ativo !== false; });
-  html += '<div class="card tabela-card" style="margin-bottom:14px"><div class="tabela-wrap"><table><thead><tr>' +
-    '<th>Posto</th><th>Tanque</th><th>Produto</th><th class="num">Capacidade</th>' +
-    '<th class="num">Estoque medido</th><th class="num">% cheio</th><th>Medição de hoje</th>' +
-    '</tr></thead><tbody>' +
-    resumo.map(function(t){
-      var m = medidosHoje[t.id];
-      var cap = Number(t.capacidade_litros) || 0;
-      var est = Number(t.estoque_atual) || 0;
-      var pct = cap > 0 ? Math.round(est / cap * 100) : null;
-      return '<tr><td>' + esc(t.posto) + '</td>' +
-        '<td class="negrito">' + esc(t.nome) + '</td>' +
-        '<td>' + esc(combNome(t.combustivel_id)) + '</td>' +
-        '<td class="num">' + lit(cap) + '</td>' +
-        '<td class="num negrito">' + lit(est) + '</td>' +
-        '<td class="num">' + (pct === null ? '—' : pct + '%') + '</td>' +
-        '<td>' + (m
-          ? '<span class="badge-papel" style="background:#dcfce7;color:#166534">medido ' + n2(m.litros_medidos) + ' L</span>'
-          : '<span class="badge-papel" style="background:#fee2e2;color:#991b1b">pendente</span>') + '</td></tr>';
-    }).join("") +
-    '</tbody></table></div></div>';
 
   // última medição de cada tanque
   function ultimaDe(tanqueId){
@@ -3393,8 +3197,7 @@ function telaMedicao(host){
   Object.keys(grupos).sort().forEach(function(posto){
     html += '<div style="margin-bottom:18px"><h4 style="font-size:12.5px;margin-bottom:8px;color:#334155">' +
       esc(posto) + '</h4><div class="tabela-wrap"><table><thead><tr>' +
-      '<th>Tanque</th><th>Produto</th><th class="num">Capacidade</th>' +
-      '<th class="num">Última medição</th>' +
+      '<th>Tanque</th><th>Combustível</th><th class="num">Última medição</th>' +
       '<th class="num">Litros medidos agora</th><th></th>' +
       '</tr></thead><tbody>';
 
@@ -3403,10 +3206,8 @@ function telaMedicao(host){
       html += '<tr data-tanque="' + t.id + '">' +
         '<td class="negrito">' + esc(t.nome) + '</td>' +
         '<td>' + esc(combNome(t.combustivel_id)) + '</td>' +
-        '<td class="num">' + lit(t.capacidade_litros) + '</td>' +
         '<td class="num" style="font-size:12px">' +
-          (u ? n2(u.litros_medidos) + ' L<br><span style="color:#94a3b8">' + dataBR(u.data) + '</span>'
-             : '<span style="color:#991b1b">nunca medido</span>') +
+          (u ? n2(u.litros_medidos) + ' L<br><span style="color:#94a3b8">' + dataBR(u.data) + '</span>' : '—') +
         '</td>' +
         '<td class="num"><input class="input-medicao" data-tanque="' + t.id + '" inputmode="decimal" ' +
           'placeholder="0,00" style="width:110px"></td>' +
@@ -3488,41 +3289,19 @@ function telaMedicao(host){
 
   document.getElementById("btnMedirTodos").onclick = async function(){
     var btn = this;
-    var data = document.getElementById("dataMedicao").value;
-    if (!data){ alert("Informe a data da medição."); return; }
-
     var preenchidos = DB.tanques.filter(function(t){ return valorDo(t.id) !== null; });
     if (!preenchidos.length){ alert("Preencha pelo menos um tanque."); return; }
-
-    // avisa antes de gravar se o valor passou da capacidade
-    var estourados = preenchidos.filter(function(t){
-      var cap = Number(t.capacidade_litros) || 0;
-      return cap > 0 && valorDo(t.id) > cap + 0.01;
-    });
-    if (estourados.length){
-      var msg = estourados.map(function(t){
-        return t.nome + ": medido " + lit(valorDo(t.id)) + " num tanque de " + lit(t.capacidade_litros);
-      }).join("\n");
-      if (!confirm("A medição passou da capacidade em:\n\n" + msg +
-        "\n\nConfira a régua. Deseja gravar assim mesmo?")) return;
-    }
-
     btn.disabled = true; btn.textContent = "Registrando…";
-
-    var itens = preenchidos.map(function(t){
-      return { tanque_id: t.id, litros: valorDo(t.id), obs: null };
-    });
-
-    var r = await registrarMedicoesDia(data, itens);
-    btn.disabled = false; btn.textContent = "Registrar os tanques preenchidos";
-
-    if (!r.ok){
-      alert("Não foi possível registrar:\n\n" + r.erro + "\n\nNada foi gravado.");
-      return;
+    var ok = 0, erros = [];
+    for (var i = 0; i < preenchidos.length; i++){
+      var t = preenchidos[i];
+      var r = await registrarMedicao(t.id, document.getElementById("dataMedicao").value, valorDo(t.id), null);
+      if (r.ok) ok++; else erros.push(t.nome + ": " + r.erro);
     }
-
+    btn.disabled = false; btn.textContent = "Registrar os tanques preenchidos";
+    if (erros.length) alert("Alguns não entraram:\n\n" + erros.join("\n"));
     await recarregar();
-    flash(r.dados.medidos + " tanque(s) medido(s) em " + dataBR(data) + ".");
+    flash(ok + " tanque(s) registrado(s).");
     ir("medicao");
   };
 }
@@ -4773,107 +4552,44 @@ function cadEmpresasPosto(){
 
 function cadTanques(){
   var c = document.getElementById("corpoCad");
-
-  if (!DB.postos.length){
-    c.innerHTML = '<div class="card" style="padding:18px"><p class="sub" style="margin:0">' +
-      'Cadastre primeiro o <strong>posto</strong>, porque todo tanque pertence a um posto. ' +
-      'Vá em <strong>Postos</strong> no menu.</p></div>';
-    return;
-  }
-  if (!DB.combustiveis.length){
-    c.innerHTML = '<div class="card" style="padding:18px"><p class="sub" style="margin:0">' +
-      'Cadastre primeiro os <strong>combustíveis</strong> que o posto vende.</p></div>';
-    return;
-  }
-
-  // só o que o dono pediu: o tanque, o produto, a capacidade e o posto
-  c.innerHTML = '<div class="card" style="padding:16px;margin-bottom:14px">' +
-    '<h3 style="font-size:13.5px;margin-bottom:6px">Novo tanque</h3>' +
-    '<p class="sub" style="margin-bottom:12px">Informe o tanque, o produto que ele guarda, ' +
-    'a capacidade em litros e em qual posto ele está.</p>' +
-    '<form id="fTanq" class="form-linha">' +
-    '<div class="campo"><label>Tanque</label><input name="nome" placeholder="TQ-07" required></div>' +
-    '<div class="campo" style="flex:1.5"><label>Produto</label><select name="comb" required>' +
-      '<option value="">— escolha o produto —</option>' +
+  c.innerHTML = '<div class="card" style="margin-bottom:14px"><form id="fTanq" class="form-linha">' +
+    '<div class="campo"><label>Nome</label><input name="nome" placeholder="TQ-07" required></div>' +
+    '<div class="campo"><label>Posto</label><select name="posto">' +
+      POSTOS.map(function(p){ return '<option>' + p + '</option>'; }).join("") + '</select></div>' +
+    '<div class="campo"><label>Combustível</label><select name="comb">' +
       DB.combustiveis.map(function(x){ return '<option value="' + x.id + '">' + esc(x.nome) + '</option>'; }).join("") +
     '</select></div>' +
-    '<div class="campo"><label>Capacidade (L)</label>' +
-      '<input name="cap" inputmode="decimal" placeholder="15.000" required></div>' +
-    '<div class="campo" style="flex:1.3"><label>Posto</label><select name="posto_id" required>' +
-      DB.postos.map(function(pp){ return '<option value="' + pp.id + '">' + esc(pp.nome) + '</option>'; }).join("") +
-    '</select></div>' +
-    '<div class="acoes-form"><button class="btn" type="submit">Adicionar tanque</button></div>' +
-    '</form></div>';
-
-  var lista = DB.tanques.slice().sort(function(a,b){
-    var pa = String(a.posto || ""), pb = String(b.posto || "");
-    if (pa !== pb) return pa < pb ? -1 : 1;
-    return String(a.nome) < String(b.nome) ? -1 : 1;
-  });
-
-  var corpo = lista.length ? lista.map(function(t){
-    var ult = (DB.medicoes || []).filter(function(m){ return m.tanque_id === t.id; })
-      .sort(function(a,b){ return a.data < b.data ? 1 : -1; })[0];
-    var dias = ult ? Math.floor((new Date(hojeISO()) - new Date(ult.data)) / 86400000) : null;
-    var corMed = ult ? (dias <= 1 ? "#166534" : (dias <= 3 ? "#92400e" : "#991b1b")) : "#991b1b";
-    var txtMed = ult ? dataBR(ult.data) + (dias === 0 ? " (hoje)" : " (há " + dias + "d)") : "nunca medido";
-    return '<tr><td class="negrito">' + esc(t.nome) + '</td>' +
-      '<td>' + esc(t.posto) + '</td>' +
-      '<td>' + esc(combNome(t.combustivel_id)) + '</td>' +
-      '<td class="num">' + lit(t.capacidade_litros) + '</td>' +
-      '<td class="num negrito">' + lit(t.estoque_atual) + '</td>' +
-      '<td style="font-size:11.5px;color:' + corMed + '">' + esc(txtMed) + '</td>' +
-      '<td><button class="btn perigo mini" data-deltanq="' + t.id + '">Excluir</button></td></tr>';
-  }).join("") : '<tr class="vazio-linha"><td colspan="7">Nenhum tanque cadastrado.</td></tr>';
-
-  c.innerHTML += '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
-    '<th>Tanque</th><th>Posto</th><th>Produto</th><th class="num">Capacidade</th>' +
-    '<th class="num">Estoque (última medição)</th><th>Última medição</th><th></th>' +
-    '</tr></thead><tbody>' + corpo + '</tbody></table></div></div>';
+    '<div class="campo"><label>Capacidade (L)</label><input name="cap" inputmode="decimal" placeholder="15000"></div>' +
+    '<div class="campo"><label>Mínimo (L)</label><input name="min" inputmode="decimal" placeholder="3000"></div>' +
+    '<div class="acoes-form"><button class="btn" type="submit">Adicionar</button></div>' +
+    '</form></div>' +
+    '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
+    '<th>Tanque</th><th>Posto</th><th>Combustível</th><th class="num">Capacidade</th>' +
+    '<th class="num">Atual</th><th class="num">Mínimo</th><th></th></tr></thead><tbody>' +
+    DB.tanques.map(function(t){
+      return '<tr><td class="negrito">' + esc(t.nome) + '</td><td>' + esc(t.posto) + '</td>' +
+        '<td>' + esc(combNome(t.combustivel_id)) + '</td>' +
+        '<td class="num">' + lit(t.capacidade_litros) + '</td>' +
+        '<td class="num negrito">' + lit(t.estoque_atual) + '</td>' +
+        '<td class="num">' + lit(t.estoque_minimo) + '</td>' +
+        '<td><button class="btn perigo mini" data-deltanq="' + t.id + '">Excluir</button></td></tr>';
+    }).join("") + '</tbody></table></div></div>';
 
   document.getElementById("fTanq").onsubmit = function(ev){
     ev.preventDefault();
     var f = ev.target;
     var btn = f.querySelector('button[type=submit]');
-    var cap = toNum(f.cap.value);
-    if (!f.nome.value.trim()){ alert("Informe o tanque, por exemplo TQ-07."); return; }
-    if (!f.comb.value){ alert("Escolha o produto do tanque."); return; }
-    if (!cap || cap <= 0){ alert("Informe a capacidade em litros do tanque."); return; }
-
-    var posto = DB.postos.filter(function(pp){ return pp.id === f.posto_id.value; })[0];
-    var repetido = DB.tanques.some(function(t){
-      var mesmoPosto = t.posto_id ? t.posto_id === f.posto_id.value : t.posto === (posto ? posto.nome : "");
-      return mesmoPosto && String(t.nome).trim().toUpperCase() === f.nome.value.trim().toUpperCase();
-    });
-    if (repetido){
-      alert("Já existe um tanque com esse nome neste posto.\n\nUse outro nome, como TQ-08.");
-      return;
-    }
-
     btn.disabled = true;
     gravar("tanques", {
-      nome: f.nome.value.trim().toUpperCase(),
-      posto_id: f.posto_id.value,
-      posto: posto ? posto.nome : null,
-      combustivel_id: f.comb.value,
-      capacidade_litros: cap,
-      estoque_atual: 0,
-      ativo: true
+      nome: f.nome.value.trim(), posto: f.posto.value, combustivel_id: f.comb.value,
+      capacidade_litros: toNum(f.cap.value), estoque_atual: 0,
+      estoque_minimo: toNum(f.min.value), ativo: true
     }, "Tanque cadastrado", btn, function(){ ir("cadastros"); });
   };
-
   Array.prototype.forEach.call(c.querySelectorAll("[data-deltanq]"), function(b){
     b.onclick = function(){
-      var id = b.getAttribute("data-deltanq");
-      var t = DB.tanques.filter(function(x){ return x.id === id; })[0];
-      var temMedicao = (DB.medicoes || []).some(function(m){ return m.tanque_id === id; });
-      if (temMedicao){
-        alert("Este tanque já tem medições registradas e não pode ser excluído.\n\n" +
-          "Ele pode ser desativado em vez de excluído, para o histórico não se perder.");
-        return;
-      }
-      if (!confirm("Excluir o tanque " + (t ? t.nome : "") + "?")) return;
-      apagar("tanques", id, "Tanque excluído", function(){ ir("cadastros"); });
+      if (!confirm("Excluir este tanque?")) return;
+      apagar("tanques", b.getAttribute("data-deltanq"), "Tanque excluído", function(){ ir("cadastros"); });
     };
   });
 }
@@ -5188,59 +4904,22 @@ function cadZerar(){
 
   c.innerHTML =
     '<div class="card" style="padding:16px;margin-bottom:14px;border:1px solid #fecaca">' +
-      '<h3 style="font-size:13.5px;margin-bottom:6px;color:#991b1b">Apagar todas as NFs, carradas e estoque</h3>' +
-      '<p class="sub" style="margin-bottom:12px">Apaga <strong>tudo</strong> o que veio de nota fiscal e zera o ' +
-      'estoque dos tanques. Não tem volta.</p>' +
+      '<h3 style="font-size:13.5px;margin-bottom:6px;color:#991b1b">Zerar compras e vendas</h3>' +
+      '<p class="sub" style="margin-bottom:12px">Apaga <strong>todos</strong> os lançamentos de venda e de compra, ' +
+      'incluindo carradas, notas fiscais e seus produtos. Não tem volta.</p>' +
       '<ul class="sub" style="margin:0 0 12px 18px;font-size:12px;line-height:1.7">' +
-        '<li><strong>Apaga:</strong> notas importadas e seus produtos, notas fiscais, itens, ' +
-          'carradas, compras e medições de tanque</li>' +
-        '<li><strong>Zera:</strong> o estoque atual de todos os tanques</li>' +
-        '<li><strong>Preserva:</strong> postos, caminhões, combustíveis, os tanques cadastrados, ' +
-          'fornecedores, usuários, preços e o histórico de litros da planilha</li>' +
+        '<li><strong>Apaga:</strong> vendas, compras, carradas, notas fiscais e itens</li>' +
+        '<li><strong>Preserva:</strong> postos, combustíveis, tanques, fornecedores e usuários</li>' +
+        '<li><strong>Preserva:</strong> o histórico de litros vindo da planilha</li>' +
       '</ul>' +
-      '<div class="acoes-form"><button class="btn perigo" id="btnApagarTudo">Apagar NFs, carradas e estoque</button></div>' +
+      '<div class="acoes-form"><button class="btn perigo" id="btnZerar">Zerar compras e vendas</button></div>' +
     '</div>' +
-    '<div class="card" style="padding:16px;margin-bottom:14px"><h3 style="font-size:13.5px;margin-bottom:6px">Situação atual</h3>' +
+    '<div class="card" style="padding:16px"><h3 style="font-size:13.5px;margin-bottom:6px">Situação atual</h3>' +
       '<p class="sub" style="margin:0">' + n0(DB.vendas.length) + ' vendas · ' +
       n0(DB.compras.length) + ' compras · ' +
       n0(DB.carradas.length) + ' carradas · ' +
       n0(DB.notas.length) + ' notas fiscais · ' +
-      n0(DB.itens.length) + ' itens · ' +
-      n0((DB.importacoes || []).length) + ' NF(s) importadas</p></div>' +
-    '<div class="card" style="padding:16px;border:1px solid #fecaca">' +
-      '<h3 style="font-size:13.5px;margin-bottom:6px;color:#991b1b">Zerar só vendas e compras</h3>' +
-      '<p class="sub" style="margin-bottom:12px">Apaga os lançamentos de venda e de compra, sem mexer no ' +
-      'estoque dos tanques.</p>' +
-      '<div class="acoes-form"><button class="btn perigo" id="btnZerar">Zerar compras e vendas</button></div>' +
-    '</div>';
-
-  var bat = document.getElementById("btnApagarTudo");
-  if (bat) bat.onclick = function(){
-    if (!confirm("APAGAR TODAS AS NFs, CARRADAS E O ESTOQUE?\n\n" +
-      "Serão apagadas " + n0((DB.importacoes || []).length) + " NF(s) importadas, " +
-      n0(DB.carradas.length) + " carradas, " + n0(DB.notas.length) + " notas fiscais e " +
-      n0(DB.compras.length) + " compras.\n" +
-      "O estoque de todos os tanques volta a zero.\n\nNão tem como desfazer.")) return;
-
-    var digitado = prompt("Para confirmar, digite APAGAR em letras maiúsculas:");
-    if (digitado !== "APAGAR"){ alert("Operação cancelada."); return; }
-
-    bat.disabled = true; bat.textContent = "Apagando…";
-
-    apagarTudo().then(async function(r){
-      if (!r.ok){
-        alert("Não foi possível apagar:\n\n" + r.erro);
-        bat.disabled = false; bat.textContent = "Apagar NFs, carradas e estoque";
-        return;
-      }
-      await recarregar();
-      var d = r.dados || {};
-      flash("Apagado: " + (d.importacoes_apagadas || 0) + " NF(s), " +
-            (d.carradas_apagadas || 0) + " carrada(s), " +
-            (d.compras_apagadas || 0) + " compra(s) · estoque zerado");
-      ir("cadastros");
-    });
-  };
+      n0(DB.itens.length) + ' itens</p></div>';
 
   document.getElementById("btnZerar").onclick = function(){
     var qtd = DB.vendas.length + DB.compras.length;
