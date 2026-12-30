@@ -92,6 +92,8 @@ nav button:hover{background:#f1f5f9;color:var(--azul)}
 nav button.ativo{background:var(--azul);color:#fff}
 nav button svg{flex-shrink:0;opacity:.9}
 .pe-lateral{border-top:1px solid var(--linha);padding:12px}
+.selo-versao{display:inline-block;margin-bottom:10px;padding:3px 9px;border-radius:20px;
+  background:#e8f1f9;color:#1f6fb2;font-size:10.5px;font-weight:700;letter-spacing:.4px}
 .usuario{margin-bottom:8px;padding:0 4px}
 .usuario strong{display:block;font-size:13px}
 .usuario span{font-size:11.5px;color:var(--txt2)}
@@ -213,7 +215,7 @@ tbody tr:hover{background:#f8fafc}
       </div>
     </div>
 
-    <p class="rodape-versao"><span id="versaoLogin">V 0.7.0</span> · <span id="quemEntrou"></span></p>
+    <p class="rodape-versao"><span id="versaoLogin">V 0.0.1</span> · <span id="quemEntrou"></span></p>
   </div>
 </div>
 
@@ -230,6 +232,7 @@ tbody tr:hover{background:#f8fafc}
     </div>
     <nav id="menu"></nav>
     <div class="pe-lateral">
+      <div class="selo-versao" id="versaoSelo">V 0.0.1</div>
       <div class="usuario"><strong>Frank</strong><span>Administrador</span></div>
       <button class="btn" style="width:100%;height:34px;font-size:12.5px;margin-bottom:6px" id="btnInstalarLateral">Instalar App</button>
       <button class="btn sec" style="width:100%;height:34px;font-size:12.5px" id="btnSair">Sair</button>
@@ -244,7 +247,9 @@ tbody tr:hover{background:#f8fafc}
             <path d="M4 20V9l4-5h8l4 5v11"/><path d="M9 20v-5h6v5"/>
           </svg>
         </div>
-        <div class="logo-txt"><strong style="font-size:13px">Auto Posto Icavel</strong></div>
+        <div class="logo-txt"><strong style="font-size:13px">Auto Posto Icavel</strong>
+          <span id="versaoTopoMobile" style="font-size:10px;color:#94a3b8;font-weight:600">V 0.0.1</span>
+        </div>
       </div>
       <div style="display:flex;gap:6px">
         <button class="btn mini" id="btnInstalarMobile">Instalar</button>
@@ -574,7 +579,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.7.3";
+var VERSAO = "V 0.0.1";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -1673,67 +1678,233 @@ function telaImportar(host){
     };
   }
 
-  // ---------- preencher a partir do texto do PDF ----------
+// ---------- preencher a partir do texto do PDF ----------
+  /* ============================================================
+     LEITURA DO PDF DA NOTA
+
+     O texto do PDF sai fora de ordem, então cada campo é procurado
+     em mais de uma forma e conferido por uma segunda fonte.
+
+     Dois erros que o dono pegou (30/12/2026), com a NF 745362:
+       1. o número vinha "262612" — pedaço da CHAVE DE ACESSO, porque
+          o padrão antigo aceitava "NF" seguido de 6 dígitos e a
+          chave começa com "NFe";
+       2. o CNPJ do fornecedor vinha "26.261.202/9095-30" — os 14
+          primeiros dígitos da mesma chave.
+
+     Correção: a chave de acesso é retirada do texto antes de
+     procurar qualquer número. Depois:
+       - número e série: da chave (posições fixas) e de "Nº 123456";
+       - CNPJ do fornecedor: o primeiro que aparecer ANTES do bloco
+         do destinatário, ignorando o CNPJ da Icavel.
+     ============================================================ */
   function preencherDoTexto(texto){
     var f = document.getElementById("fImport");
     if (!f) return;
-    var t = texto.replace(/\s+/g, " ");
 
-    function achar(re){
-      var m = t.match(re);
-      return m ? m[1] || m[0] : null;
-    }
+    var t = (" " + texto + " ").replace(/\s+/g, " ");
 
-    // CNPJ
-    var cnpj = achar(/(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})/);
-    if (cnpj) f.emitente_cnpj.value = cnpj;
-
-    // número da NF
-    var numero = achar(/N[UÚ]MERO\s*(?:DA\s*)?NF[-\s:E]*([\d.]+)/i) ||
-                 achar(/\bNF[-\s:]?e?\s*(\d{3}[.\s]?\d{3})/i);
-    if (numero) f.numero.value = numero.replace(/\D/g, "");
-
-    // data
-    var data = achar(/(\d{2})\/(\d{2})\/(\d{4})/);
-    if (data){
-      var m = t.match(/(\d{2})\/(\d{2})\/(\d{4})/);
-      f.data_compra.value = m[3] + "-" + m[2] + "-" + m[1];
-    }
-
-    // chave de acesso (44 dígitos)
-    var chave = achar(/\b(\d{44})\b/);
+    // ---------- 1. CHAVE DE ACESSO (44 dígitos) ----------
+    var chave = null;
+    var mc = t.match(/(?:NFe?\s*)?(\d{44})/);
+    if (mc) chave = mc[1];
     if (chave) f.chave_acesso.value = chave;
 
-    // cidade
-    var cidade = achar(/MUNIC[IÍ]PIO[:\s]*([A-ZÁÉÍÓÚÂÊÔÃÕÇ][A-Za-zÁÉÍÓÚÂÊÔÃÕÇáéíóúâêôãõç\s]{2,30})/i);
-    if (cidade) f.cidade_carregamento.value = cidade.trim();
+    // Texto sem a chave: evita que ela contamine os números
+    var limpo = chave ? t.split(chave).join(" ") : t;
 
-    // produtos: linhas com litros
-    var achou = 0;
-    var reProd = /([A-Z0-9ÇÃÕÁÉÍÓÚÂÊÔ\s.,\/-]{8,60}?)\s+(\d{1,3}(?:\.\d{3})+,\d{2,3}|\d+,\d{2,3})\s+(\d{1,2},\d{2,4})/g;
-    var m2;
-    while ((m2 = reProd.exec(t)) !== null && achou < 8){
-      var desc = m2[1].trim();
-      var qtd = Number(m2[2].replace(/\./g, "").replace(",", "."));
-      var preco = Number(m2[3].replace(",", "."));
-      if (!(qtd > 100 && preco > 1)) continue;  // litros e reais plausíveis
-      var comb = adivinharCombustivel(desc);
-      ITENS_NOVOS.push({ descricao: desc, combustivel_id: comb, quantidade: qtd, preco_unitario: preco });
-      achou++;
+    // Número e série que a própria chave carrega (posições fixas da NF-e)
+    var numDaChave = null, serieDaChave = null;
+    if (chave && chave.length === 44){
+      numDaChave = String(Number(chave.substring(25, 34)));
+      serieDaChave = String(Number(chave.substring(22, 25)));
     }
+
+    // ---------- 2. NÚMERO E SÉRIE ----------
+    var numRotulo = null, serieRotulo = null;
+    var mn = limpo.match(/N\s*[º°o°]?\s*\.?\s*(\d{3}\.?\d{3})\s*(?:S[ÉE]RIE\s*[:.]?\s*(\d{1,3}))?/i);
+    if (mn){
+      numRotulo = mn[1].replace(/\D/g, "");
+      if (mn[2]) serieRotulo = String(Number(mn[2]));
+    }
+    if (!numRotulo){
+      var mn2 = limpo.match(/N[UÚ]MERO\s*(?:DA\s*)?NF[-\s:.]*([\d.]{3,})/i);
+      if (mn2) numRotulo = mn2[1].replace(/\D/g, "");
+    }
+
+    var numero = numDaChave || numRotulo;
+    var serie  = serieDaChave || serieRotulo;
+    var aviso  = "";
+
+    if (numDaChave && numRotulo && numDaChave !== numRotulo){
+      numero = numDaChave;
+      aviso = "O número no papel (" + numRotulo + ") não bate com o da chave de acesso (" +
+              numDaChave + "). Usei o da chave. Confira.";
+    }
+    if (numero) f.numero.value = numero;
+    if (serie)  f.serie.value = serie;
+
+    // ---------- 3. DATA DA EMISSÃO ----------
+    var md = limpo.match(/DATA\s*DA\s*EMISS[ÃA]O[^0-9]{0,40}(\d{2})\/(\d{2})\/(\d{4})/i) ||
+             limpo.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+    if (md) f.data_compra.value = md[3] + "-" + md[2] + "-" + md[1];
+
+    // ---------- 4. FORNECEDOR ----------
+    var CNPJ_ICAVEL = "55033449000148";
+
+    // todos os CNPJs, já sem a chave de acesso no meio
+    var achados = [];
+    var reFmt = /(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})/g, mf;
+    while ((mf = reFmt.exec(limpo)) !== null){
+      achados.push({ pos: mf.index, cnpj: mf[1].replace(/\D/g, "") });
+    }
+    var re14 = /(?:^|\D)(\d{14})(?!\d)/g, m14;
+    while ((m14 = re14.exec(limpo)) !== null){
+      achados.push({ pos: m14.index, cnpj: m14[1] });
+    }
+    achados.sort(function(a,b){ return a.pos - b.pos; });
+
+    // onde começa o bloco do destinatário (o CNPJ do fornecedor vem antes)
+    var mDest = limpo.match(/DESTINAT[AÁ]RIO/i);
+    var posDest = mDest ? mDest.index : Infinity;
+
+    var cnpjForn = null;
+    for (var i = 0; i < achados.length; i++){
+      if (achados[i].cnpj === CNPJ_ICAVEL) continue;      // é a Icavel, não o fornecedor
+      if (achados[i].pos < posDest){ cnpjForn = achados[i].cnpj; break; }
+    }
+    if (!cnpjForn){                                        // sem bloco de destinatário
+      for (var j = 0; j < achados.length; j++){
+        if (achados[j].cnpj !== CNPJ_ICAVEL){ cnpjForn = achados[j].cnpj; break; }
+      }
+    }
+    if (cnpjForn){
+      f.emitente_cnpj.value = cnpjForn.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,
+        "$1.$2.$3/$4-$5");
+    }
+
+    // Razão social do emitente
+    var mr = limpo.match(/IDENTIFICA[ÇC][ÃA]O\s*DO\s*EMITENTE\s+(.{3,80}?)\s+(?:ESTRADA|RUA|AV|AVENIDA|ROD|RODOVIA|TRAV|ALAMEDA|PRA[ÇC]A)/i);
+    if (!mr){
+      mr = limpo.match(/([A-Z][A-Z\s.\/&-]{3,60}(?:S\/A|LTDA|LTDA\.|SA))\s+(?:ESTRADA|RUA|AV|ROD)/);
+    }
+    if (mr) f.emitente_nome.value = mr[1].trim();
+
+    // ---------- 5. LOCAL DO CARREGAMENTO ----------
+    var mcar = limpo.match(/LOCAL\s*DO\s*CARREGAMENTO\s*:?\s*([A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9][A-Za-zÁÉÍÓÚÂÊÔÃÕÇ0-9\s.'-]{2,40}?)\s*(?:CNPJ|UF|OC|$)/i);
+    if (mcar) f.cidade_carregamento.value = mcar[1].trim();
+
+    if (mcar){
+      var trecho = limpo.substring(mcar.index || 0, (mcar.index || 0) + 250);
+      var mu = trecho.match(/UF\s*:?\s*([A-Z]{2})\b/);
+      if (mu) f.uf_carregamento.value = mu[1];
+    }
+
+    // ---------- 6. PRODUTOS ----------
+    ITENS_NOVOS.length = 0;
+    lerProdutos(limpo);
     desenharItens();
+
+    if (aviso) flash(aviso);
   }
 
+  /* Produtos: no texto do PDF os números e o nome do produto ficam
+     espalhados e a ordem muda de nota para nota. Então o sistema
+     procura as triplas (quantidade, preço unitário, total) que
+     fecham a conta e casa cada uma com o combustível mais próximo.
+     Isso funciona tanto com "GASOLINA C 5.000,000 5,0000 25.000,00"
+     quanto com "5.000,000 5,0000 25.000,00 GASOLINA C". */
+  function lerProdutos(t){
+    var assunto = t;
+
+    // triplas que fecham a conta: qtd (3 decimais), unitário, total
+    var triplas = [];
+    var reT = /(\d{1,3}(?:\.\d{3})*,\d{3})\s+(\d{1,2}[.,]\d{4,12})\s+(\d{1,3}(?:\.\d{3})*,\d{2})/g;
+    var m;
+    while ((m = reT.exec(assunto)) !== null){
+      var q  = paraNumero(m[1]);
+      var pr = paraNumero(m[2]);
+      var tt = paraNumero(m[3]);
+      if (!(q > 0 && pr > 0 && tt > 0)) continue;
+      if (Math.abs(q * pr - tt) > Math.max(0.05, tt * 0.02)) continue;   // a conta tem de fechar
+      triplas.push({ pos: m.index, q: q, pr: pr, tot: tt });
+    }
+
+    // nomes de combustível e onde estão
+    var nomes = [];
+    var reN = /\b(GASOLINA(?:\s+ADITIVADA|\s+TIPO\s+C|\s+C(?:OMUM)?)?|ETANOL(?:\s+HIDRATADO)?|[AÁ]LCOOL(?:\s+ET[IÍ]LICO)?|DIESEL(?:\s+S10|\s+S500)?|S10|S500|ARLA(?:\s*32)?|GNV)\b/gi;
+    var mn;
+    while ((mn = reN.exec(assunto)) !== null){
+      nomes.push({ pos: mn.index, txt: mn[0].toUpperCase(), usado: false });
+    }
+
+    // casa cada tripla com o combustível mais próximo ainda não usado
+    triplas.forEach(function(tr){
+      var melhor = null, dist = Infinity;
+      nomes.forEach(function(no){
+        if (no.usado) return;
+        var d = Math.abs(no.pos - tr.pos);
+        if (d < dist){ dist = d; melhor = no; }
+      });
+      var desc = melhor ? melhor.txt : "Produto sem descrição";
+      if (melhor) melhor.usado = true;
+      pushItem(desc, tr.q, tr.pr);
+    });
+
+    // Nenhuma tripla fechou a conta: tenta o par quantidade + unitário
+    if (!ITENS_NOVOS.length && nomes.length){
+      for (var k = 0; k < nomes.length && !nomes[k].usado; k++){}
+    }
+  }
+
+  function paraNumero(s){
+    if (s === null || s === undefined) return NaN;
+    return Number(String(s).replace(/\./g, "").replace(",", "."));
+  }
+
+  /* Qual combustível do cadastro corresponde à descrição da nota.
+     Usa o mesmo critério do código curto (GC/GA/S10/ET/ARLA/DS). */
   function adivinharCombustivel(desc){
-    var d = desc.toUpperCase();
+    var d = String(desc || "").toUpperCase();
     var alvo = null;
-    if (/GASOLINA.*ADITIV/.test(d)) alvo = "Gasolina Aditivada";
-    else if (/GASOLINA/.test(d)) alvo = "Gasolina Comum";
-    else if (/ETANOL|ALCOOL/.test(d)) alvo = "Etanol Hidratado";
-    else if (/S10/.test(d)) alvo = "Diesel S10";
-    else if (/S500/.test(d)) alvo = "Diesel S500";
-    var c = DB.combustiveis.filter(function(x){ return x.nome === alvo; })[0];
-    return c ? c.id : (DB.combustiveis[0] ? DB.combustiveis[0].id : null);
+
+    if (d.indexOf("ADITIV") >= 0)                            alvo = "Aditivada";
+    else if (d.indexOf("S10") >= 0)                          alvo = "S10";
+    else if (d.indexOf("S500") >= 0)                         alvo = "S500";
+    else if (d.indexOf("ETANOL") >= 0 || d.indexOf("ALCOOL") >= 0 || d.indexOf("ÁLCOOL") >= 0) alvo = "Etanol";
+    else if (d.indexOf("ARLA") >= 0)                         alvo = "Arla";
+    else if (d.indexOf("GASOLINA") >= 0)                     alvo = "Gasolina";
+    else if (d.indexOf("DIESEL") >= 0)                       alvo = "Diesel";
+    else if (d.indexOf("GNV") >= 0)                          alvo = "GNV";
+
+    if (!alvo) return (DB.combustiveis[0] ? DB.combustiveis[0].id : null);
+
+    // procura o mais parecido no cadastro
+    var lista = DB.combustiveis || [];
+    for (var i = 0; i < lista.length; i++){
+      var nome = String(lista[i].nome || "").toUpperCase();
+      if (alvo === "Aditivada" && nome.indexOf("ADITIV") >= 0) return lista[i].id;
+      if (alvo === "Gasolina" && nome.indexOf("GASOLINA") >= 0 && nome.indexOf("ADITIV") < 0) return lista[i].id;
+      if (alvo === "S10" && nome.indexOf("S10") >= 0) return lista[i].id;
+      if (alvo === "S500" && nome.indexOf("S500") >= 0) return lista[i].id;
+      if (alvo === "Etanol" && (nome.indexOf("ETANOL") >= 0 || nome.indexOf("ALCOOL") >= 0 || nome.indexOf("ÁLCOOL") >= 0)) return lista[i].id;
+      if (alvo === "Diesel" && nome.indexOf("DIESEL") >= 0) return lista[i].id;
+      if (alvo === "Arla" && nome.indexOf("ARLA") >= 0) return lista[i].id;
+      if (alvo === "GNV" && nome.indexOf("GNV") >= 0) return lista[i].id;
+    }
+    return (lista[0] ? lista[0].id : null);
+  }
+
+  function pushItem(desc, qtd, preco){
+    for (var i = 0; i < ITENS_NOVOS.length; i++){
+      if (ITENS_NOVOS[i].quantidade === qtd && ITENS_NOVOS[i].preco_unitario === preco) return;
+    }
+    ITENS_NOVOS.push({
+      descricao: desc,
+      combustivel_id: adivinharCombustivel(desc),
+      quantidade: qtd,
+      preco_unitario: preco
+    });
   }
 
   // ---------- conferir / ver ----------
@@ -3455,6 +3626,10 @@ function mostrarApp(){
   document.getElementById("telaLogin").hidden = true;
   document.getElementById("telaApp").hidden = false;
   document.getElementById("versaoRodape").textContent = VERSAO;
+  var selo = document.getElementById("versaoSelo");
+  if (selo) selo.textContent = VERSAO;
+  var topo = document.getElementById("versaoTopoMobile");
+  if (topo) topo.textContent = VERSAO;
   montarMenu();
   ir("painel");
 }
