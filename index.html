@@ -234,7 +234,7 @@ tbody tr:hover{background:#f8fafc}
       </div>
     </div>
 
-    <p class="rodape-versao"><span id="versaoLogin">V 0.0.9</span> · <span id="quemEntrou"></span></p>
+    <p class="rodape-versao"><span id="versaoLogin">V 0.0.10</span> · <span id="quemEntrou"></span></p>
   </div>
 </div>
 
@@ -771,7 +771,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.0.9";
+var VERSAO = "V 0.0.10";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -2000,13 +2000,29 @@ async function montarLote(arquivos){
 /* Roda a leitura de uma nota e devolve os campos, sem mexer na tela. */
 function lerCamposDoTexto(texto){
   var nomes = ["numero","serie","data_compra","emitente_nome","emitente_cnpj",
-               "cidade_carregamento","uf_carregamento","chave_acesso"];
+               "cidade_carregamento","uf_carregamento","chave_acesso","posto"];
   var tmp = document.createElement("form");
   tmp.id = "fImportLote";
   tmp.style.display = "none";
   nomes.forEach(function(n){
-    var i = document.createElement("input");
-    i.name = n;
+    // o posto é um select, igual ao formulário real: a leitura
+    // procura f.posto.options e quebraria num input
+    var i;
+    if (n === "posto"){
+      i = document.createElement("select");
+      i.name = "posto";
+      var vazio = document.createElement("option");
+      vazio.value = ""; vazio.text = "";
+      i.appendChild(vazio);
+      (DB.postos || []).forEach(function(pp){
+        var o = document.createElement("option");
+        o.value = pp.nome; o.text = pp.nome;
+        i.appendChild(o);
+      });
+    } else {
+      i = document.createElement("input");
+      i.name = n;
+    }
     tmp.appendChild(i);
   });
   document.body.appendChild(tmp);
@@ -2027,6 +2043,10 @@ function lerCamposDoTexto(texto){
       var el = tmp.querySelector('[name="' + n + '"]');
       campos[n] = el ? el.value : "";
     });
+    // o posto lido no destinatário manda, caso o select não tenha pego
+    if (!campos.posto && window._destinatarioLido && window._destinatarioLido.posto){
+      campos.posto = window._destinatarioLido.posto;
+    }
     itens = (window.ITENS_NOVOS || []).slice();
   } catch(e){
     console.warn("Erro lendo campos:", e.message);
@@ -2041,6 +2061,23 @@ function lerCamposDoTexto(texto){
   }
   campos.itens = itens;
   return campos;
+}
+
+/* Um seletor de posto por nota lida. O valor lido vem selecionado. */
+function seletorPostoLote(indice, postoLido){
+  var lido = postoLido || "";
+  var opcoes = '<option value="">— a definir —</option>' + DB.postos.map(function(p){
+    var sel = (p.nome === lido) ? ' selected' : '';
+    return '<option value="' + esc(p.nome) + '"' + sel + '>' + esc(p.nome) + '</option>';
+  }).join("");
+
+  // se o lido nao estiver na lista de postos, guarda assim mesmo
+  if (lido && !DB.postos.some(function(p){ return p.nome === lido; })){
+    opcoes += '<option value="' + esc(lido) + '" selected>' + esc(lido) + '</option>';
+  }
+
+  var aviso = lido ? '' : ' style="border-color:#f59e0b"';
+  return '<select data-postolote="' + indice + '"' + aviso + '>' + opcoes + '</select>';
 }
 
 /* Tela do lote: uma linha por nota, com o que foi lido. */
@@ -2059,6 +2096,7 @@ function desenharLote(){
 
   html += '<div class="tabela-wrap"><table><thead><tr>' +
     '<th>Arquivo</th><th>NF</th><th>Série</th><th>Fornecedor</th><th>Carregamento</th>' +
+    '<th>Posto da NF</th>' +
     '<th class="num">Produtos</th><th class="num">Litros</th><th class="num">Valor</th><th>Situação</th>' +
     '</tr></thead><tbody>';
 
@@ -2081,6 +2119,7 @@ function desenharLote(){
       '<td style="font-size:11.5px">' + esc(c.emitente_nome || "—") + '</td>' +
       '<td style="font-size:11.5px">' + esc(c.cidade_carregamento || "—") +
         (c.uf_carregamento ? '/' + esc(c.uf_carregamento) : '') + '</td>' +
+      '<td>' + seletorPostoLote(k, c.posto) + '</td>' +
       '<td class="num">' + itens.length + '</td>' +
       '<td class="num">' + (litros ? n2(litros) : '—') + '</td>' +
       '<td class="num">' + (valor ? brl(valor) : '—') + '</td>' +
@@ -2090,10 +2129,10 @@ function desenharLote(){
 
   html += '</tbody></table></div>';
 
-  html += '<div class="campo" style="margin-top:14px;max-width:280px">' +
-    '<label>Posto de destino de todas</label><select id="selPostoLote">' +
-      DB.postos.map(function(p){ return '<option>' + esc(p.nome) + '</option>'; }).join("") +
-    '</select></div>';
+  html += '<p class="sub" style="margin-top:12px;font-size:11.5px">' +
+    'O posto de cada nota foi lido do <strong>destinatário da própria NF</strong>. ' +
+    'Quando o destinatário não é reconhecido, a nota vem como <strong>a definir</strong> — ' +
+    'escolha o posto na coluna <strong>Posto da NF</strong> antes de importar.</p>';
 
   html += '<div class="acoes-form" style="margin-top:12px">' +
     '<button class="btn" id="btnGravarLote">Importar as ' + boas + ' nota(s) prontas</button>' +
@@ -2117,9 +2156,25 @@ function desenharLote(){
 
   document.getElementById("btnGravarLote").onclick = async function(){
     var btn = this;
-    var posto = document.getElementById("selPostoLote").value;
-    var prontas = LOTE.filter(function(n){ return n.campos && n.campos.numero && (n.campos.itens || []).length; });
+
+    // cada nota leva o posto LIDO na propria NF (destinatario); o que
+    // o usuario mudou no seletor da linha manda
+    var prontas = [];
+    for (var q = 0; q < LOTE.length; q++){
+      var notaQ = LOTE[q];
+      if (!notaQ.campos || !notaQ.campos.numero || !(notaQ.campos.itens || []).length) continue;
+      var selQ = document.querySelector('[data-postolote="' + q + '"]');
+      notaQ.postoEscolhido = selQ ? selQ.value : (notaQ.campos.posto || "");
+      prontas.push(notaQ);
+    }
     if (!prontas.length){ alert("Nenhuma nota pronta para importar."); return; }
+
+    var semPosto = prontas.filter(function(n){ return !n.postoEscolhido; });
+    if (semPosto.length){
+      alert("Escolha o posto destas notas antes de importar:\n\n" +
+        semPosto.map(function(n){ return "NF " + n.campos.numero; }).join("\n"));
+      return;
+    }
 
     btn.disabled = true;
     var ok = 0, falhas = [];
@@ -2128,14 +2183,19 @@ function desenharLote(){
       var n = prontas[k];
       btn.textContent = "Importando " + (k + 1) + " de " + prontas.length + "…";
       try {
+        // o PDF é obrigatório: sem ele a nota não entra
         var subiu = await subirPDF(n.arquivo);
+        if (!subiu || !subiu.ok){
+          throw new Error("o PDF não subiu" + (subiu && subiu.erro ? ": " + subiu.erro : "") +
+                          " — crie o bucket notas-fiscais (privado) no Storage");
+        }
         var c = n.campos;
         var total = (c.itens || []).reduce(function(s, i){
           return s + (Number(i.quantidade) || 0) * (Number(i.preco_unitario) || 0);
         }, 0);
 
         var r = await inserir("importacoes_nf", {
-          arquivo_path: subiu && subiu.ok ? subiu.path : null,
+          arquivo_path: subiu.path,
           arquivo_nome: n.arquivo.name,
           arquivo_tamanho: n.arquivo.size,
           data_compra: c.data_compra || null,
@@ -2145,7 +2205,7 @@ function desenharLote(){
           emitente_cnpj: c.emitente_cnpj || null,
           cidade_carregamento: c.cidade_carregamento || null,
           uf_carregamento: c.uf_carregamento || null,
-          posto: posto,
+          posto: n.postoEscolhido,
           chave_acesso: (c.chave_acesso || "").replace(/\D/g, "") || null,
           valor_total_nota: total,
           status: "pendente"
@@ -3257,6 +3317,18 @@ function notasDaCarrada(id){
 function itensDaNota(id){
   return DB.itens.filter(function(i){ return i.nota_id === id; });
 }
+/* Os postos que as notas desta carrada realmente atendem.
+   Uma carrada pode abastecer mais de um posto. */
+function postosDaCarrada(c){
+  var nomes = [];
+  (DB.importacoes || []).forEach(function(i){
+    if (i.carrada_id !== c.id) return;
+    if (i.posto && nomes.indexOf(i.posto) < 0) nomes.push(i.posto);
+  });
+  if (!nomes.length && c.posto && c.posto !== "A distribuir") nomes.push(c.posto);
+  return nomes.length ? nomes.join(" + ") : "A distribuir";
+}
+
 function totalCarrada(id){
   return notasDaCarrada(id).reduce(function(s,n){ return s + (Number(n.valor_total) || 0); }, 0);
 }
@@ -3358,7 +3430,7 @@ function telaCarradas(host){
     return '<tr data-abrir="' + c.id + '" style="cursor:pointer">' +
       '<td>' + badgeCod(c.codigo ? ("C" + c.codigo) : "—") + '</td>' +
       '<td>' + dataBR(c.data) + '</td>' +
-      '<td class="negrito">' + esc(c.posto) + '</td>' +
+      '<td class="negrito">' + esc(postosDaCarrada(c)) + '</td>' +
       '<td>' + esc(nomeCaminhao(c.caminhao_id)) + '</td>' +
       '<td>' + esc(fornNome(c.fornecedor_id)) + '</td>' +
       '<td class="num">' + n0(nfs) + '</td>' +
@@ -3370,6 +3442,34 @@ function telaCarradas(host){
     '</tr>';
   }).join("") : '<tr class="vazio-linha"><td colspan="9">Nenhuma carrada registrada. Use o formulário acima.</td></tr>';
 
+  // carradas criadas automaticamente nascem sem caminhão; sem ele o
+  // sistema não sabe quanto falta para fechar
+  var semCam = DB.carradas.filter(function(c){ return !c.caminhao_id && !c.fechada; });
+  if (semCam.length && pode){
+    html += '<div class="card" style="padding:16px;margin-bottom:14px;border-left:3px solid #f59e0b">' +
+      '<h3 style="font-size:13.5px;margin-bottom:6px">' + semCam.length +
+      ' carrada(s) sem caminhão definido</h3>' +
+      '<p class="sub" style="margin-bottom:12px">Escolha o caminhão de cada uma para o sistema calcular ' +
+      'quanto falta para fechar os litros.</p>' +
+      semCam.map(function(c){
+        return '<div class="form-linha" style="margin-bottom:8px;align-items:center">' +
+          '<div class="campo" style="flex:0 0 150px"><label style="font-size:11.5px">' +
+            (c.codigo ? 'Carrada C' + c.codigo : 'Carrada') + ' · ' + dataBR(c.data) + '</label>' +
+            '<span class="sub" style="font-size:11.5px">' + lit(litrosDaCarrada(c)) + ' lançados</span></div>' +
+          '<div class="campo" style="flex:1.6"><select data-camcar="' + c.id + '">' +
+            '<option value="">— escolha o caminhão —</option>' +
+            DB.caminhoes.map(function(m){
+              return '<option value="' + m.id + '">' + esc(m.nome) +
+                (m.codigo ? ' · ' + esc(m.codigo) : '') + ' · ' + lit(m.capacidade_litros) + '</option>';
+            }).join("") +
+          '</select></div>' +
+        '</div>';
+      }).join("") +
+      '<div class="acoes-form" style="margin-top:6px">' +
+        '<button class="btn" id="btnDefinirCam">Definir os caminhões</button>' +
+      '</div></div>';
+  }
+
   html += '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
     '<th>Cód.</th><th>Data</th><th>Posto</th><th>Caminhão</th><th>Fornecedor</th>' +
     '<th class="num">NFs</th><th class="num">Litros</th><th>Situação</th><th class="num">Valor</th>' +
@@ -3380,6 +3480,27 @@ function telaCarradas(host){
   Array.prototype.forEach.call(host.querySelectorAll("[data-abrir]"), function(tr){
     tr.onclick = function(){ CARRADA_ABERTA = tr.getAttribute("data-abrir"); ir("carradas"); };
   });
+
+  var bdef = document.getElementById("btnDefinirCam");
+  if (bdef) bdef.onclick = async function(){
+    var sels = Array.prototype.slice.call(host.querySelectorAll("[data-camcar]"));
+    var escolhidos = sels.filter(function(s){ return s.value; });
+    if (!escolhidos.length){ alert("Escolha o caminhão de pelo menos uma carrada."); return; }
+
+    bdef.disabled = true;
+    var erros = [];
+    for (var i = 0; i < escolhidos.length; i++){
+      var s = escolhidos[i];
+      var r = await alterar("carradas", s.getAttribute("data-camcar"), { caminhao_id: s.value });
+      if (!r.ok) erros.push(r.erro);
+    }
+    bdef.disabled = false;
+
+    await recarregar();
+    if (erros.length){ alert("Algumas não foram salvas:\n\n" + erros.join("\n")); }
+    flash(escolhidos.length + " carrada(s) com caminhão definido.");
+    ir("carradas");
+  };
 
   var bag = document.getElementById("btnAgrupar");
   if (bag) bag.onclick = async function(){
@@ -3446,7 +3567,8 @@ function telaCarradaDetalhe(host, id){
   var completo = cap && Math.abs(feito - cap) < 0.01;
 
   var html = '<div class="cabecalho">' +
-    '<div><h2 class="titulo">Carrada de ' + dataBR(c.data) + ' · ' + esc(c.posto) + '</h2>' +
+    '<div><h2 class="titulo">Carrada ' + (c.codigo ? 'C' + c.codigo + ' · ' : '') +
+      dataBR(c.data) + ' · ' + esc(postosDaCarrada(c)) + '</h2>' +
     '<p class="sub">' + esc(nomeCaminhao(c.caminhao_id)) +
       (cap ? ' (' + lit(cap) + ')' : '') +
       ' · ' + esc(fornNome(c.fornecedor_id)) +
