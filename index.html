@@ -61,6 +61,25 @@ input,select,textarea{font:inherit;color:inherit}
 .modal-passos{margin:0 0 0 18px;font-size:13px;line-height:1.75;color:#334155}
 .modal-passos li{margin-bottom:6px}
 .badge-cod{display:inline-block;padding:2px 7px;border-radius:5px;background:#0f172a;color:#fff;font-size:10.5px;font-weight:700;letter-spacing:.4px}
+.ver-fundo{align-items:stretch;justify-content:center;padding:12px}
+.ver-card{background:#fff;border-radius:12px;width:100%;max-width:1200px;display:flex;flex-direction:column;
+  box-shadow:0 20px 60px rgba(15,23,42,.35);overflow:hidden;max-height:96vh}
+.ver-topo{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;
+  border-bottom:1px solid var(--linha);flex-wrap:wrap}
+.ver-titulo{font-weight:700;font-size:13px;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:45%}
+.ver-acoes{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ver-nivel{font-size:11.5px;color:#64748b;min-width:44px;text-align:center;font-variant-numeric:tabular-nums}
+.ver-palco{flex:1;overflow:auto;background:#eef2f7;display:flex;align-items:flex-start;justify-content:center;
+  padding:16px;cursor:grab;min-height:200px}
+.ver-palco:active{cursor:grabbing}
+.ver-doc{transition:none;transform-origin:top center;display:flex;flex-direction:column;gap:10px}
+.ver-pagina{display:block;max-width:100%;background:#fff;box-shadow:0 2px 12px rgba(15,23,42,.18);
+  transform-origin:top center}
+img.ver-pagina{max-height:80vh;object-fit:contain}
+.ver-dica{margin:0;padding:6px 14px 10px;font-size:11px;color:#94a3b8}
+.th-clicavel{cursor:pointer;user-select:none;white-space:nowrap}
+.th-clicavel:hover{background:#eef4fa;color:#1f6fb2}
+.seta-ordenacao{font-size:10px;color:#1f6fb2;font-weight:700}
 .input-medicao{height:32px;padding:0 8px;text-align:right;border:1px solid #cbd5e1;border-radius:6px;font-size:13px}
 .input-medicao:focus{outline:none;border-color:var(--azul2);box-shadow:0 0 0 3px rgba(31,111,178,.12)}
 .input-preco{width:88px;height:30px;padding:0 7px;text-align:right;border:1px solid #cbd5e1;border-radius:6px;font-size:12.5px}
@@ -215,7 +234,7 @@ tbody tr:hover{background:#f8fafc}
       </div>
     </div>
 
-    <p class="rodape-versao"><span id="versaoLogin">V 0.0.7</span> · <span id="quemEntrou"></span></p>
+    <p class="rodape-versao"><span id="versaoLogin">V 0.0.9</span> · <span id="quemEntrou"></span></p>
   </div>
 </div>
 
@@ -474,6 +493,144 @@ async function chamarFuncaoUsuarios(corpo){
   return { ok:true, dados: dados };
 }
 
+/* ============================================================
+   VISUALIZADOR DE PDF E IMAGEM, COM ZOOM
+   O PDF é desenhado página por página e a imagem vira um <img>.
+   Os dois entram no mesmo palco, com zoom, arrastar e girar.
+   ============================================================ */
+var VIS = { zoom: 1, giro: 0, x: 0, y: 0, arrastando: false };
+
+function abrirVisualizador(url, titulo, tipo){
+  var caixa = document.getElementById("caixaVer");
+  if (!caixa){
+    caixa = document.createElement("div");
+    caixa.id = "caixaVer";
+    caixa.className = "modal-fundo ver-fundo";
+    document.body.appendChild(caixa);
+  }
+
+  caixa.innerHTML =
+    '<div class="ver-card">' +
+      '<div class="ver-topo">' +
+        '<div class="ver-titulo">' + esc(titulo || "Arquivo") + '</div>' +
+        '<div class="ver-acoes">' +
+          '<button class="btn sec mini" data-ver-zoomout="1" title="Diminuir">−</button>' +
+          '<span class="ver-nivel" id="verNivel">100%</span>' +
+          '<button class="btn sec mini" data-ver-zoomin="1" title="Aumentar">+</button>' +
+          '<button class="btn sec mini" data-ver-girar="1" title="Girar 90°">↻</button>' +
+          '<button class="btn sec mini" data-ver-ajustar="1" title="Voltar ao normal">Ajustar</button>' +
+          '<a class="btn sec mini" href="' + url + '" download target="_blank" rel="noopener">Baixar</a>' +
+          '<button class="btn perigo mini" data-ver-fechar="1">Fechar</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="ver-palco" id="verPalco"><p class="sub">Carregando…</p></div>' +
+      '<p class="sub ver-dica">Arraste para mover · use + e − para o zoom · ↻ para girar</p>' +
+    '</div>';
+
+  caixa.hidden = false;
+  caixa.style.display = "flex";
+
+  VIS = { zoom: 1, giro: 0, x: 0, y: 0, arrastando: false };
+  var palco = document.getElementById("verPalco");
+
+  aplicarZoom();
+
+  // carrega o conteúdo
+  var ehPDF = tipo === "pdf" || /\.pdf($|\?)/i.test(url);
+  if (ehPDF && window.pdfjsLib){
+    palco.innerHTML = '<p class="sub">Abrindo o PDF…</p>';
+    pdfjsLib.getDocument({ url: url, disableWorker: true }).promise.then(async function(pdf){
+      palco.innerHTML = "";
+      var alvo = document.createElement("div");
+      alvo.className = "ver-doc";
+      palco.appendChild(alvo);
+
+      for (var n = 1; n <= pdf.numPages; n++){
+        var page = await pdf.getPage(n);
+        var vp = page.getViewport({ scale: 1.6 });
+        var canvas = document.createElement("canvas");
+        canvas.width = vp.width;
+        canvas.height = vp.height;
+        canvas.className = "ver-pagina";
+        alvo.appendChild(canvas);
+        await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
+      }
+      aplicarZoom();
+    }).catch(function(e){
+      palco.innerHTML = '<p class="sub">Não foi possível abrir o PDF aqui.<br>' +
+        'Use o botão Baixar. (' + esc(e.message) + ')</p>';
+    });
+  } else {
+    palco.innerHTML = '<img class="ver-pagina" id="verImg" src="' + url + '" alt="' + esc(titulo || "") + '">';
+  }
+
+  function aplicarZoom(){
+    var doc = palco.querySelector(".ver-doc") || palco.querySelector(".ver-pagina");
+    if (!doc) return;
+    if (doc.classList.contains("ver-pagina") && doc.tagName === "IMG"){
+      doc.style.transform = "translate(" + VIS.x + "px," + VIS.y + "px) scale(" + VIS.zoom + ") rotate(" + VIS.giro + "deg)";
+    } else if (doc.classList.contains("ver-doc")){
+      doc.style.transform = "translate(" + VIS.x + "px," + VIS.y + "px) scale(" + VIS.zoom + ") rotate(" + VIS.giro + "deg)";
+    }
+    var nivel = document.getElementById("verNivel");
+    if (nivel) nivel.textContent = Math.round(VIS.zoom * 100) + "%";
+  }
+
+  caixa.querySelector("[data-ver-zoomin]").onclick = function(){ VIS.zoom = Math.min(4, VIS.zoom + 0.25); aplicarZoom(); };
+  caixa.querySelector("[data-ver-zoomout]").onclick = function(){ VIS.zoom = Math.max(0.25, VIS.zoom - 0.25); aplicarZoom(); };
+  caixa.querySelector("[data-ver-girar]").onclick = function(){ VIS.giro = (VIS.giro + 90) % 360; aplicarZoom(); };
+  caixa.querySelector("[data-ver-ajustar]").onclick = function(){ VIS = { zoom:1, giro:0, x:0, y:0 }; aplicarZoom(); };
+  caixa.querySelector("[data-ver-fechar]").onclick = function(){ caixa.hidden = true; };
+
+  // roda do mouse: zoom
+  palco.onwheel = function(ev){
+    ev.preventDefault();
+    VIS.zoom = Math.min(4, Math.max(0.25, VIS.zoom + (ev.deltaY < 0 ? 0.15 : -0.15)));
+    aplicarZoom();
+  };
+
+  // arrastar
+  palco.onmousedown = function(ev){ VIS.arrastando = true; VIS.px = ev.clientX - VIS.x; VIS.py = ev.clientY - VIS.y; };
+  window.onmouseup = function(){ VIS.arrastando = false; };
+  palco.onmousemove = function(ev){
+    if (!VIS.arrastando) return;
+    VIS.x = ev.clientX - VIS.px;
+    VIS.y = ev.clientY - VIS.py;
+    aplicarZoom();
+  };
+
+  // toque: pinça
+  var dist0 = null, zoom0 = 1;
+  palco.ontouchstart = function(ev){
+    if (ev.touches.length === 2){
+      dist0 = Math.hypot(ev.touches[0].clientX - ev.touches[1].clientX,
+                         ev.touches[0].clientY - ev.touches[1].clientY);
+      zoom0 = VIS.zoom;
+    }
+  };
+  palco.ontouchmove = function(ev){
+    if (ev.touches.length === 2 && dist0){
+      ev.preventDefault();
+      var d = Math.hypot(ev.touches[0].clientX - ev.touches[1].clientX,
+                         ev.touches[0].clientY - ev.touches[1].clientY);
+      VIS.zoom = Math.min(4, Math.max(0.25, zoom0 * (d / dist0)));
+      aplicarZoom();
+    }
+  };
+}
+
+/* Abre o PDF de uma importação. */
+async function abrirPDFDaImportacao(imp){
+  if (!imp || !imp.arquivo_path){
+    alert("Esta nota não tem PDF guardado.");
+    return;
+  }
+  var url = await linkDoPDF(imp.arquivo_path);
+  if (!url){ alert("Não foi possível abrir o PDF guardado.\n\nO arquivo pode ter sido removido do armazenamento."); return; }
+  var nome = imp.arquivo_nome || ("NF " + (imp.numero || "") + ".pdf");
+  abrirVisualizador(url, nome, "pdf");
+}
+
 /* ---------- importação de NF ---------- */
 async function subirPDF(arquivo){
   var nome = Date.now() + "-" + arquivo.name.replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -488,6 +645,31 @@ async function linkDoPDF(path){
   var r = await CLIENTE.storage.from("notas-fiscais").createSignedUrl(path, 3600);
   if (r.error) return null;
   return r.data.signedUrl;
+}
+
+/* Cria as carradas a partir das notas importadas, uma por data,
+   numeradas da mais antiga para a mais nova. Devolve também as
+   carradas que ficaram incompletas, com quanto falta. */
+async function agruparImportacoes(){
+  var r = await CLIENTE.rpc("agrupar_importacoes");
+  if (r.error) return { ok:false, erro: r.error.message };
+  return { ok:true, dados: r.data };
+}
+
+/* Avisa o que ficou faltando em cada carrada aberta. */
+function avisoCarradasIncompletas(lista){
+  if (!lista || !lista.length) return "";
+  return lista.map(function(a){
+    var cod = a.codigo ? "Carrada " + a.codigo : "Carrada";
+    if (a.falta === null || a.falta === undefined){
+      return cod + " (" + dataBR(a.data) + "): " + (a.motivo || "incompleta");
+    }
+    if (a.falta > 0){
+      return cod + " (" + dataBR(a.data) + "): faltam " + lit(a.falta) +
+             " para fechar os " + lit(a.capacidade) + " — inclua a NF faltante";
+    }
+    return cod + " (" + dataBR(a.data) + "): passou " + lit(-a.falta) + " da capacidade";
+  });
 }
 
 async function aceitarImportacao(id, descarga, posto){
@@ -589,7 +771,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.0.7";
+var VERSAO = "V 0.0.9";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -1023,6 +1205,116 @@ function ir(tela){
   else if (tela === "estoque") telaEstoque(host);
   else if (tela === "relatorios") telaRelatorios(host);
   else if (tela === "cadastros") telaCadastros(host);
+
+  // depois que a tela desenhou, marca os cabeçalhos como clicáveis
+  ligarOrdenacao(host);
+  setTimeout(function(){ ligarOrdenacao(host); }, 0);
+}
+
+/* ============================================================
+   ORDENAR TABELA CLICANDO NO NOME DA COLUNA
+   Funciona em toda tabela do sistema, inclusive as que a tela
+   redesenha depois (o clique é lido no documento, não no botão).
+   Clicar de novo inverte a ordem. Terceiro clique volta ao
+   original? Não: alterna crescente/decrescente, que é o que se usa.
+   ============================================================ */
+function valorDaCelula(td){
+  // pega o texto visível, ignorando botões e campos
+  var txt = (td.textContent || "").replace(/\s+/g, " ").trim();
+
+  // número no formato brasileiro? ("1.234,56" ou "1.234" ou "12,5")
+  var soNumero = txt.replace(/[R$%\s]/g, "");
+  if (/^-?\d{1,3}(\.\d{3})*(,\d+)?$/.test(soNumero) || /^-?\d+(,\d+)?$/.test(soNumero)){
+    var n = parseFloat(soNumero.replace(/\./g, "").replace(",", "."));
+    if (!isNaN(n)) return { tipo: "num", valor: n };
+  }
+
+  // data no formato brasileiro?
+  var md = txt.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (md) return { tipo: "num", valor: Number(md[3] + md[2] + md[1]) };
+
+  if (!txt || txt === "—" || txt === "-") return { tipo: "vazio", valor: "" };
+
+  return { tipo: "txt", valor: txt.toLowerCase() };
+}
+
+function ordenarTabela(tabela, indiceColuna, crescente){
+  var corpo = tabela.tBodies[0];
+  if (!corpo) return;
+
+  var linhas = Array.prototype.slice.call(corpo.rows)
+    .filter(function(tr){ return !tr.classList.contains("vazio-linha"); });
+
+  var vazias = linhas.map(function(tr){
+    var td = tr.cells[indiceColuna];
+    return td ? valorDaCelula(td) : { tipo: "vazio", valor: "" };
+  });
+
+  var comIndice = linhas.map(function(tr, i){ return { tr: tr, val: vazias[i] }; });
+
+  comIndice.sort(function(a, b){
+    // vazios sempre no fim, crescente ou decrescente
+    var va = a.val.tipo === "vazio", vb = b.val.tipo === "vazio";
+    if (va && vb) return 0;
+    if (va) return 1;
+    if (vb) return -1;
+
+    var x = a.val.valor, y = b.val.valor;
+    var r;
+    if (a.val.tipo === "num" && b.val.tipo === "num") r = x - y;
+    else r = String(x).localeCompare(String(y), "pt-BR", { numeric: true });
+
+    return crescente ? r : -r;
+  });
+
+  comIndice.forEach(function(o){ corpo.appendChild(o.tr); });
+}
+
+/* Marca os cabeçalhos e trata o clique. Chamado a cada troca de tela. */
+function ligarOrdenacao(host){
+  document.querySelectorAll(".tabela-wrap table").forEach(function(tabela){
+    if (tabela.getAttribute("data-ordenavel") === "sim") return;
+    tabela.setAttribute("data-ordenavel", "sim");
+
+    var ths = tabela.querySelectorAll("thead th");
+    ths.forEach(function(th, indice){
+      th.classList.add("th-clicavel");
+      th.setAttribute("title", "Clique para ordenar por " + th.textContent.trim());
+      var seta = document.createElement("span");
+      seta.className = "seta-ordenacao";
+      th.appendChild(seta);
+    });
+  });
+
+  if (ligarOrdenacao.ligado) return;
+  ligarOrdenacao.ligado = true;
+
+  document.addEventListener("click", function(ev){
+    var th = ev.target.closest ? ev.target.closest("thead th") : null;
+    if (!th) return;
+    var tabela = th.closest("table");
+    if (!tabela || tabela.getAttribute("data-ordenavel") !== "sim") return;
+
+    var ths = Array.prototype.slice.call(tabela.querySelectorAll("thead th"));
+    var indice = ths.indexOf(th);
+    if (indice < 0) return;
+
+    var jaEra = th.getAttribute("data-ordem");
+    var crescente = jaEra === "asc" ? false : true;
+
+    // limpa as setas da tabela
+    ths.forEach(function(t){
+      t.removeAttribute("data-ordem");
+      var s = t.querySelector(".seta-ordenacao");
+      if (s) s.textContent = "";
+    });
+
+    th.setAttribute("data-ordem", crescente ? "asc" : "desc");
+    var s = th.querySelector(".seta-ordenacao");
+    if (s) s.textContent = crescente ? " ▲" : " ▼";
+
+    ordenarTabela(tabela, indice, crescente);
+  });
 }
 
 /* ============================================================
@@ -1958,18 +2250,25 @@ function telaImportar(host){
     var litros = itens.reduce(function(s,x){ return s + Number(x.quantidade || 0); }, 0);
     var cor = i.status === "pendente" ? "#92400e" : (i.status === "aceita" ? "#166534" : "#991b1b");
     var fundo = i.status === "pendente" ? "#fef3c7" : (i.status === "aceita" ? "#dcfce7" : "#fee2e2");
+    var cam = (DB.caminhoes || []).filter(function(x){ return x.id === i.caminhao_id; })[0];
+    var transp = cam && cam.transportadora_id ? nomeTransportadora(cam.transportadora_id) : "";
+
     return '<tr>' +
       '<td>' + dataBR(i.data_compra) + '</td>' +
       '<td class="negrito">NF ' + esc(i.numero || "—") + '</td>' +
       '<td>' + esc(i.emitente_nome || "—") + '</td>' +
-      '<td>' + esc(i.posto || "—") + '</td>' +
+      '<td class="negrito">' + esc(i.posto || "—") +
+        (transp ? '<div class="sub" style="font-size:10.5px">' + esc(transp) + '</div>' : '') + '</td>' +
       '<td class="num">' + lit(litros) + '</td>' +
       '<td><span class="badge-papel" style="background:' + fundo + ';color:' + cor + '">' + esc(i.status) + '</span></td>' +
-      '<td>' + (podeConferir && i.status === "pendente"
-        ? '<button class="btn mini" data-conferir="' + i.id + '">Conferir</button>' +
-          '<button class="btn sec mini" data-editar-imp="' + i.id + '">Editar</button>' +
-          '<button class="btn perigo mini" data-apagar-imp="' + i.id + '">Apagar</button>'
-        : '<button class="btn sec mini" data-ver="' + i.id + '">Ver</button>') + '</td>' +
+      '<td style="white-space:nowrap">' +
+        (i.arquivo_path ? '<button class="btn sec mini" data-verpdf="' + i.id + '">PDF</button> ' : '') +
+        (podeConferir && i.status === "pendente"
+          ? '<button class="btn mini" data-conferir="' + i.id + '">Conferir</button> ' +
+            '<button class="btn sec mini" data-editar-imp="' + i.id + '">Editar</button> ' +
+            '<button class="btn perigo mini" data-apagar-imp="' + i.id + '">Apagar</button>'
+          : '<button class="btn sec mini" data-ver="' + i.id + '">Ver</button>') +
+      '</td>' +
     '</tr>';
   }).join("") : '<tr class="vazio-linha"><td colspan="7">Nenhuma nota importada ainda.</td></tr>';
 
@@ -2376,6 +2675,13 @@ function telaImportar(host){
   }
 
   // ---------- conferir / ver ----------
+  Array.prototype.forEach.call(host.querySelectorAll("[data-verpdf]"), function(b){
+    b.onclick = function(){
+      var id = b.getAttribute("data-verpdf");
+      var imp = DB.importacoes.filter(function(x){ return x.id === id; })[0];
+      abrirPDFDaImportacao(imp);
+    };
+  });
   Array.prototype.forEach.call(host.querySelectorAll("[data-conferir]"), function(b){
     b.onclick = function(){ abrirConferencia(b.getAttribute("data-conferir")); };
   });
@@ -2970,8 +3276,33 @@ function capacidadeCarrada(c){
   var cam = (DB.caminhoes || []).filter(function(x){ return x.id === c.caminhao_id; })[0];
   return cam ? Number(cam.capacidade_litros) : null;
 }
+
+/* Litros de uma carrada: soma as notas importadas vinculadas a ela
+   MAIS as notas digitadas dentro dela. É a mesma conta que o banco
+   faz em fechar_carrada(), para a tela e o banco concordarem. */
+function litrosDaCarrada(c){
+  var total = 0;
+
+  // notas importadas vinculadas
+  (DB.importacoes || []).forEach(function(i){
+    if (i.carrada_id !== c.id) return;
+    itensDaImportacao(i.id).forEach(function(x){
+      total += Number(x.quantidade) || 0;
+    });
+  });
+
+  // notas digitadas dentro da carrada
+  total += litrosCarrada(c.id);
+
+  // o campo guardado só vale quando a carrada está fechada
+  // (aí ele é a soma conferida pelo banco)
+  if (c.fechada && Number(c.litros_total) > 0) return Number(c.litros_total);
+
+  return total;
+}
+
 function progressoLitros(c){
-  var feito = Number(c.litros_total) || 0;
+  var feito = litrosDaCarrada(c);
   var cap = capacidadeCarrada(c);
   if (!cap) return lit(feito);
   var pct = Math.round(feito / cap * 100);
@@ -2991,33 +3322,41 @@ function telaCarradas(host){
 
   if (pode){
     html += '<div class="card" style="padding:16px;margin-bottom:14px">' +
-      '<h3 style="font-size:13.5px;margin-bottom:10px">Nova carrada</h3>' +
+      '<h3 style="font-size:13.5px;margin-bottom:6px">Nova carrada</h3>' +
+      '<p class="sub" style="margin-bottom:12px">Passo 1 de 2: escolha o caminhão e a data. ' +
+      'Depois você vincula as NFs — cada uma pode ser de um posto diferente. ' +
+      'A soma das NFs precisa fechar a capacidade do caminhão.</p>' +
       '<form id="fCarrada" class="form-linha">' +
-        '<div class="campo"><label>Data</label><input name="data" type="date" required></div>' +
-        '<div class="campo"><label>Posto</label><select name="posto" required>' +
-          DB.postos.map(function(p){ return '<option>' + esc(p.nome) + '</option>'; }).join("") +
-        '</select></div>' +
-        '<div class="campo"><label>Fornecedor</label><select name="fornecedor_id"><option value="">—</option>' +
-          DB.fornecedores.map(function(f){ return '<option value="' + f.id + '">' + esc(f.nome) + '</option>'; }).join("") +
-        '</select></div>' +
-        '<div class="campo"><label>Transportadora</label><input name="transportadora" placeholder="Ex.: TMP Terminais"></div>' +
-        '<div class="campo"><label>Motorista</label><input name="motorista"></div>' +
-        '<div class="campo"><label>Caminhão</label><select name="caminhao_id" id="selCaminhao" required>' +
+        '<div class="campo"><label>Data da carrada</label><input name="data" type="date" required></div>' +
+        '<div class="campo" style="flex:1.6"><label>Caminhão</label><select name="caminhao_id" id="selCaminhao" required>' +
           '<option value="">— escolha —</option>' +
           DB.caminhoes.map(function(c){
-            return '<option value="' + c.id + '">' + esc(c.nome) + ' · ' + lit(c.capacidade_litros) + '</option>';
+            return '<option value="' + c.id + '">' + esc(c.nome) +
+              (c.codigo ? ' · ' + esc(c.codigo) : '') + ' · ' + lit(c.capacidade_litros) + '</option>';
           }).join("") +
         '</select></div>' +
+        '<div class="campo" style="flex:1.4"><label>Empresa de transporte</label>' +
+          '<select name="transportadora_id"><option value="">—</option>' +
+          DB.fornecedores.filter(function(f){ return f.tipo === "transportadora" || !f.tipo; })
+            .map(function(f){ return '<option value="' + f.id + '">' + esc(f.nome) + '</option>'; }).join("") +
+          '</select></div>' +
+        '<div class="campo"><label>Motorista</label><input name="motorista"></div>' +
         '<div class="campo"><label>Placa</label><input name="placa" placeholder="UVEDG04"></div>' +
         '<div class="campo"><label>Frete (R$)</label><input name="valor_frete" inputmode="decimal" placeholder="0,00"></div>' +
-        '<div class="acoes-form"><button class="btn" type="submit">Abrir carrada</button></div>' +
-      '</form></div>';
+        '<div class="acoes-form"><button class="btn" type="submit">Abrir a carrada</button></div>' +
+      '</form>' +
+      '<div class="acoes-form" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--linha)">' +
+        '<button class="btn sec" id="btnAgrupar">Agrupar as NFs importadas em carradas</button>' +
+        '<span class="sub" style="font-size:11.5px;align-self:center">Cria uma carrada por data das notas, ' +
+        'numeradas da mais antiga para a mais nova.</span>' +
+      '</div></div>';
   }
 
   var lista = DB.carradas.slice().sort(function(a,b){ return a.data < b.data ? 1 : -1; });
   var corpo = lista.length ? lista.map(function(c){
     var nfs = notasDaCarrada(c.id).length;
     return '<tr data-abrir="' + c.id + '" style="cursor:pointer">' +
+      '<td>' + badgeCod(c.codigo ? ("C" + c.codigo) : "—") + '</td>' +
       '<td>' + dataBR(c.data) + '</td>' +
       '<td class="negrito">' + esc(c.posto) + '</td>' +
       '<td>' + esc(nomeCaminhao(c.caminhao_id)) + '</td>' +
@@ -3029,10 +3368,10 @@ function telaCarradas(host){
         : '<span class="badge-papel" style="background:#fef3c7;color:#92400e">aberta</span>') + '</td>' +
       '<td class="num negrito">' + brl(totalCarrada(c.id)) + '</td>' +
     '</tr>';
-  }).join("") : '<tr class="vazio-linha"><td colspan="8">Nenhuma carrada registrada. Use o formulário acima.</td></tr>';
+  }).join("") : '<tr class="vazio-linha"><td colspan="9">Nenhuma carrada registrada. Use o formulário acima.</td></tr>';
 
   html += '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
-    '<th>Data</th><th>Posto</th><th>Caminhão</th><th>Fornecedor</th>' +
+    '<th>Cód.</th><th>Data</th><th>Posto</th><th>Caminhão</th><th>Fornecedor</th>' +
     '<th class="num">NFs</th><th class="num">Litros</th><th>Situação</th><th class="num">Valor</th>' +
     '</tr></thead><tbody>' + corpo + '</tbody></table></div></div>';
 
@@ -3042,6 +3381,27 @@ function telaCarradas(host){
     tr.onclick = function(){ CARRADA_ABERTA = tr.getAttribute("data-abrir"); ir("carradas"); };
   });
 
+  var bag = document.getElementById("btnAgrupar");
+  if (bag) bag.onclick = async function(){
+    bag.disabled = true; bag.textContent = "Agrupando…";
+    var r = await agruparImportacoes();
+    bag.disabled = false; bag.textContent = "Agrupar as NFs importadas em carradas";
+
+    if (!r.ok){ alert("Não foi possível agrupar:\n\n" + r.erro); return; }
+
+    var d = r.dados || {};
+    var recados = avisoCarradasIncompletas(d.abertas_incompletas);
+    await recarregar();
+
+    flash("Carradas criadas: " + (d.carradas_criadas || 0) +
+          " · notas vinculadas: " + (d.notas_vinculadas || 0) + ".");
+
+    if (recados.length){
+      alert("Carradas salvas. Atenção ao que falta:\n\n" + recados.join("\n"));
+    }
+    ir("carradas");
+  };
+
   var f = document.getElementById("fCarrada");
   if (f) f.onsubmit = function(ev){
     ev.preventDefault();
@@ -3049,10 +3409,15 @@ function telaCarradas(host){
     btn.disabled = true;
     if (!f.caminhao_id.value){ alert("Escolha o caminhão da carrada."); btn.disabled = false; return; }
     inserir("carradas", {
-      data: f.data.value, posto: f.posto.value,
+      data: f.data.value,
+      posto: "A distribuir",           // cada nota define o posto dela
       caminhao_id: f.caminhao_id.value,
-      fornecedor_id: f.fornecedor_id.value || null,
-      transportadora: f.transportadora.value.trim() || null,
+      fornecedor_id: null,
+      transportadora_id: f.transportadora_id.value || null,
+      transportadora: (function(){
+        var t = (DB.fornecedores || []).filter(function(x){ return x.id === f.transportadora_id.value; })[0];
+        return t ? t.nome : null;
+      })(),
       motorista: f.motorista.value.trim() || null,
       placa: f.placa.value.trim().toUpperCase() || null,
       valor_frete: toNum(f.valor_frete.value) || 0
@@ -3076,7 +3441,7 @@ function telaCarradaDetalhe(host, id){
   var nfs = notasDaCarrada(id);
 
   var cap = capacidadeCarrada(c);
-  var feito = Number(c.litros_total) || 0;
+  var feito = litrosDaCarrada(c);
   var falta = cap ? Math.max(0, cap - feito) : 0;
   var completo = cap && Math.abs(feito - cap) < 0.01;
 
@@ -3115,9 +3480,76 @@ function telaCarradaDetalhe(host, id){
       lit(cap) + ' do ' + esc(nomeCaminhao(c.caminhao_id)) + '. A carrada só pode ser fechada quando o total bater exatamente.</p></div>';
   }
 
+  /* ---------- NFs DESTA CARRADA, COM O POSTO DE CADA UMA ---------- */
+  var jaNaCarrada = (DB.importacoes || []).filter(function(i){ return i.carrada_id === id; });
+  var disponiveis = (DB.importacoes || []).filter(function(i){
+    return i.status === "pendente" && !i.carrada_id;
+  });
+
+  if (jaNaCarrada.length || disponiveis.length || !c.fechada){
+    html += '<div class="card" style="padding:16px;margin-bottom:14px">' +
+      '<div class="user-topo"><div><h3 style="font-size:13.5px">Notas fiscais da carrada</h3>' +
+      '<p class="sub" style="margin:0">Cada nota vai para um posto. A soma delas tem de fechar ' +
+        (cap ? lit(cap) + ' do ' + esc(nomeCaminhao(c.caminhao_id)) : 'a capacidade do caminhão') + '.</p></div>' +
+      '<div class="user-acoes">' +
+        '<span class="badge-papel" style="background:' + (completo ? '#dcfce7' : '#fef3c7') + ';color:' +
+          (completo ? '#166534' : '#92400e') + '">' + lit(feito) + ' de ' + (cap ? lit(cap) : '—') + '</span>' +
+      '</div></div>';
+
+    if (jaNaCarrada.length){
+      html += '<div class="tabela-wrap" style="margin-top:12px"><table><thead><tr>' +
+        '<th>NF</th><th>Fornecedor</th><th>Posto da nota</th><th class="num">Litros</th>' +
+        '<th class="num">Valor</th>' + (!c.fechada && pode ? '<th></th>' : '') +
+        '</tr></thead><tbody>' +
+        jaNaCarrada.map(function(i){
+          var its = itensDaImportacao(i.id);
+          var l = its.reduce(function(s,x){ return s + Number(x.quantidade || 0); }, 0);
+          return '<tr>' +
+            '<td class="negrito">' + esc(i.numero || "—") + (i.serie ? '/' + esc(i.serie) : '') + '</td>' +
+            '<td>' + esc(i.emitente_nome || "—") + '</td>' +
+            '<td class="negrito">' + esc(i.posto || "—") + '</td>' +
+            '<td class="num">' + lit(l) + '</td>' +
+            '<td class="num">' + brl(i.valor_total_nota || 0) + '</td>' +
+            (!c.fechada && pode
+              ? '<td><button class="btn sec mini" data-soltar="' + i.id + '">Tirar</button></td>' : '') +
+          '</tr>';
+        }).join("") + '</tbody></table></div>';
+    } else {
+      html += '<p class="sub" style="margin-top:10px">Nenhuma nota vinculada ainda.</p>';
+    }
+
+    if (!c.fechada && pode && disponiveis.length){
+      html += '<h4 style="font-size:12.5px;margin:16px 0 8px">Vincular notas importadas</h4>' +
+        '<div class="tabela-wrap"><table><thead><tr>' +
+        '<th>NF</th><th>Fornecedor</th><th class="num">Litros</th><th>Posto desta nota</th><th></th>' +
+        '</tr></thead><tbody>' +
+        disponiveis.map(function(i){
+          var its = itensDaImportacao(i.id);
+          var l = its.reduce(function(s,x){ return s + Number(x.quantidade || 0); }, 0);
+          return '<tr>' +
+            '<td class="negrito">' + esc(i.numero || "—") + (i.serie ? '/' + esc(i.serie) : '') + '</td>' +
+            '<td>' + esc(i.emitente_nome || "—") + '</td>' +
+            '<td class="num">' + lit(l) + '</td>' +
+            '<td><select data-postonso="' + i.id + '" style="height:30px;font-size:12px">' +
+              DB.postos.map(function(pp){
+                return '<option' + (pp.nome === i.posto ? ' selected' : '') + '>' + esc(pp.nome) + '</option>';
+              }).join("") + '</select></td>' +
+            '<td><button class="btn mini" data-vincular="' + i.id + '">Vincular</button></td>' +
+          '</tr>';
+        }).join("") + '</tbody></table></div>' +
+        '<p class="sub" style="margin-top:8px;font-size:11.5px">Ao vincular, a nota passa a fazer parte desta carrada. ' +
+        'O aceite (que dá entrada no estoque) continua na conferência de cada nota.</p>';
+    } else if (!c.fechada && pode && !disponiveis.length){
+      html += '<p class="sub" style="margin-top:12px;font-size:11.5px">Não há notas importadas esperando vínculo. ' +
+        'Importe pelo menu <strong>Importar NF</strong> e volte aqui.</p>';
+    }
+
+    html += '</div>';
+  }
+
   if (pode && !c.fechada){
     html += '<div class="card" style="padding:16px;margin-bottom:14px">' +
-      '<h3 style="font-size:13.5px;margin-bottom:10px">Adicionar nota fiscal</h3>' +
+      '<h3 style="font-size:13.5px;margin-bottom:10px">Lançar nota manualmente</h3>' +
       '<form id="fNota" class="form-linha">' +
         '<div class="campo"><label>Número da NF</label><input name="numero" placeholder="ex.: 123456" required></div>' +
         '<div class="campo"><label>Série</label><input name="serie" placeholder="ex.: 1" style="max-width:80px"></div>' +
@@ -3184,6 +3616,7 @@ function telaCarradaDetalhe(host, id){
   });
 
   host.innerHTML = html;
+  ligarOrdenacao(host);
 
   document.getElementById("btnVoltar").onclick = function(){ CARRADA_ABERTA = null; ir("carradas"); };
 
@@ -3214,6 +3647,50 @@ function telaCarradaDetalhe(host, id){
       ir("carradas");
     });
   };
+
+  /* ---------- vincular / tirar nota da carrada ---------- */
+  Array.prototype.forEach.call(host.querySelectorAll("[data-vincular]"), function(b){
+    b.onclick = async function(){
+      var impId = b.getAttribute("data-vincular");
+      var sel = host.querySelector('[data-postonso="' + impId + '"]');
+      var posto = sel ? sel.value : null;
+      var imp = (DB.importacoes || []).filter(function(x){ return x.id === impId; })[0];
+      if (!imp){ alert("Nota não encontrada."); return; }
+
+      var its = itensDaImportacao(impId);
+      var litrosNota = its.reduce(function(s, x){ return s + Number(x.quantidade || 0); }, 0);
+      var capN = capacidadeCarrada(c);
+
+      if (capN && feito + litrosNota > capN + 0.01){
+        alert("Esta nota não cabe na carrada.\n\n" +
+          "Já lançado: " + n2(feito) + " L\n" +
+          "Esta nota: " + n2(litrosNota) + " L\n" +
+          "Capacidade: " + n2(capN) + " L\n\n" +
+          "Passaria " + n2(feito + litrosNota - capN) + " L do limite.");
+        return;
+      }
+
+      b.disabled = true;
+      var r = await alterar("importacoes_nf", impId, { carrada_id: id, posto: posto });
+      if (!r.ok){ alert("Não foi possível vincular:\n\n" + r.erro); b.disabled = false; return; }
+      await recarregar();
+      flash("NF " + (imp.numero || "") + " vinculada a esta carrada, no " + (posto || imp.posto) + ".");
+      ir("carradas");
+    };
+  });
+
+  Array.prototype.forEach.call(host.querySelectorAll("[data-soltar]"), function(b){
+    b.onclick = async function(){
+      var impId = b.getAttribute("data-soltar");
+      if (!confirm("Tirar esta nota da carrada? Ela volta para a lista de pendentes.")) return;
+      b.disabled = true;
+      var r = await alterar("importacoes_nf", impId, { carrada_id: null });
+      if (!r.ok){ alert("Não foi possível tirar:\n\n" + r.erro); b.disabled = false; return; }
+      await recarregar();
+      flash("Nota tirada da carrada.");
+      ir("carradas");
+    };
+  });
 
   var fn = document.getElementById("fNota");
   if (fn) fn.onsubmit = function(ev){

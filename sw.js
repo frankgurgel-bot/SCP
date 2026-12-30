@@ -8,7 +8,7 @@
    Os DADOS nunca ficam aqui: eles vêm sempre do Supabase, pela rede.
    ============================================================ */
 
-var CACHE = "scp-v9";
+var CACHE = "scp-v10";
 var ARQUIVOS = [
   "./",
   "index.html",
