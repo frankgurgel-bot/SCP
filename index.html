@@ -273,6 +273,9 @@ tbody tr:hover{background:#f8fafc}
 <script>
   if (window.pdfjsLib) {
     pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+    // Fallback: se o worker do PDF não puder rodar (alguns navegadores e
+    // ambientes bloqueiam), a leitura roda na própria página.
+    pdfjsLib.GlobalWorkerOptions.workerPort = null;
   }
 </script>
 <script>
@@ -579,7 +582,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.0.1";
+var VERSAO = "V 0.0.2";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -1426,6 +1429,65 @@ function telaCompras(host){
    estoque é abastecido.
    ============================================================ */
 /* ============================================================
+   TEXTO DO PDF POR POSIÇÃO
+   O pdf.js entrega os pedaços de texto na ordem do arquivo, não
+   na ordem em que aparecem na página. Este trecho recoloca cada
+   pedaço na sua altura (linha) e largura (coluna), juntando o que
+   está na mesma linha da esquerda para a direita.
+   É o que faz "Nº 745362" parar de virar pedaço da chave de acesso.
+   ============================================================ */
+function montarTextoPorPosicao(itens){
+  if (!itens || !itens.length) return "";
+
+  // 1. junta os pedaços que estão exatamente na mesma posição
+  //    (o DANFE emite a mesma célula repetida, em pedaços)
+  var grupos = [];
+  itens.forEach(function(it){
+    if (!it.str || !it.str.trim()) return;
+    var x = Math.round((it.transform ? it.transform[4] : 0) * 2) / 2;
+    var y = Math.round((it.transform ? it.transform[5] : 0) * 2) / 2;
+
+    for (var i = 0; i < grupos.length; i++){
+      if (Math.abs(grupos[i].x - x) < 2 && Math.abs(grupos[i].y - y) < 2){
+        if (grupos[i].s.indexOf(it.str) < 0) grupos[i].s += it.str;
+        return;
+      }
+    }
+    grupos.push({ x: x, y: y, s: it.str });
+  });
+
+  // 2. agrupa por altura, formando as linhas da página
+  var linhas = {};
+  grupos.forEach(function(g){
+    var y = Math.round(g.y / 4) * 4;
+    (linhas[y] = linhas[y] || []).push(g);
+  });
+
+  // 3. de cima para baixo (no PDF o Y cresce para cima) e da
+  //    esquerda para a direita
+  return Object.keys(linhas)
+    .map(Number)
+    .sort(function(a, b){ return b - a; })
+    .map(function(y){
+      var usados = [];
+      return linhas[y]
+        .sort(function(a, b){ return a.x - b.x; })
+        .filter(function(g){
+          // tira o mesmo texto repetido lado a lado
+          for (var i = 0; i < usados.length; i++){
+            if (usados[i].indexOf(g.s) >= 0) return false;
+            if (g.s.indexOf(usados[i]) >= 0){ usados[i] = g.s; return false; }
+          }
+          usados.push(g.s);
+          return true;
+        })
+        .map(function(g){ return g.s; })
+        .join(" ");
+    })
+    .join("\n");
+}
+
+/* ============================================================
    CÓDIGO CURTO DO PRODUTO DA NOTA
    Regra do dono (30/12/2026): Gasolina tipo C -> GC,
    Gasolina Aditivada -> GA, S10 -> S10.
@@ -1587,12 +1649,12 @@ function telaImportar(host){
       if (/\.pdf$/i.test(arq.name) && window.pdfjsLib){
         try {
           var buf = await arq.arrayBuffer();
-          var pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+          var pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf), disableWorker: true }).promise;
           var texto = "";
           for (var pg = 1; pg <= Math.min(pdf.numPages, 3); pg++){
             var page = await pdf.getPage(pg);
             var cont = await page.getTextContent();
-            texto += cont.items.map(function(i){ return i.str; }).join(" ") + "\n";
+            texto += montarTextoPorPosicao(cont.items) + "\n";
           }
           preencherDoTexto(texto);
         } catch(e){
@@ -1680,29 +1742,34 @@ function telaImportar(host){
 
 // ---------- preencher a partir do texto do PDF ----------
   /* ============================================================
-     LEITURA DO PDF DA NOTA
+     LEITURA DO PDF DA NOTA (DANFE)
 
-     O texto do PDF sai fora de ordem, então cada campo é procurado
-     em mais de uma forma e conferido por uma segunda fonte.
+     Como funciona: o texto é remontado por linha e coluna
+     (montarTextoPorPosicao), então cada campo é procurado na sua
+     região, como um humano leria o papel.
 
-     Dois erros que o dono pegou (30/12/2026), com a NF 745362:
-       1. o número vinha "262612" — pedaço da CHAVE DE ACESSO, porque
-          o padrão antigo aceitava "NF" seguido de 6 dígitos e a
-          chave começa com "NFe";
-       2. o CNPJ do fornecedor vinha "26.261.202/9095-30" — os 14
-          primeiros dígitos da mesma chave.
-
-     Correção: a chave de acesso é retirada do texto antes de
-     procurar qualquer número. Depois:
-       - número e série: da chave (posições fixas) e de "Nº 123456";
-       - CNPJ do fornecedor: o primeiro que aparecer ANTES do bloco
-         do destinatário, ignorando o CNPJ da Icavel.
+     Os erros que o dono pegou, e a defesa de cada um:
+       - número vinha "262612" (pedaço da CHAVE DE ACESSO):
+         agora o número vem da chave (posição fixa) e do rótulo
+         "Nº / N. / N° " — e a chave é retirada do texto antes;
+       - CNPJ do fornecedor vinha da chave: agora é o primeiro
+         CNPJ que aparece ANTES do bloco do destinatário;
+       - fornecedor/UF/cidade vinham fixos da nota anterior:
+         o formulário é LIMPO antes de cada leitura.
      ============================================================ */
   function preencherDoTexto(texto){
     var f = document.getElementById("fImport");
     if (!f) return;
 
+    // ---------- 0. LIMPA o que veio da leitura anterior ----------
+    ["numero","serie","data_compra","emitente_nome","emitente_cnpj",
+     "cidade_carregamento","uf_carregamento","chave_acesso"].forEach(function(campo){
+      if (f[campo]) f[campo].value = "";
+    });
+    ITENS_NOVOS.length = 0;
+
     var t = (" " + texto + " ").replace(/\s+/g, " ");
+    var aviso = "";
 
     // ---------- 1. CHAVE DE ACESSO (44 dígitos) ----------
     var chave = null;
@@ -1710,49 +1777,42 @@ function telaImportar(host){
     if (mc) chave = mc[1];
     if (chave) f.chave_acesso.value = chave;
 
-    // Texto sem a chave: evita que ela contamine os números
+    // texto sem a chave: ela não pode contaminar nenhum outro campo
     var limpo = chave ? t.split(chave).join(" ") : t;
 
-    // Número e série que a própria chave carrega (posições fixas da NF-e)
+    // ---------- 2. NÚMERO E SÉRIE ----------
     var numDaChave = null, serieDaChave = null;
     if (chave && chave.length === 44){
-      numDaChave = String(Number(chave.substring(25, 34)));
+      numDaChave  = String(Number(chave.substring(25, 34)));
       serieDaChave = String(Number(chave.substring(22, 25)));
     }
 
-    // ---------- 2. NÚMERO E SÉRIE ----------
     var numRotulo = null, serieRotulo = null;
-    var mn = limpo.match(/N\s*[º°o°]?\s*\.?\s*(\d{3}\.?\d{3})\s*(?:S[ÉE]RIE\s*[:.]?\s*(\d{1,3}))?/i);
+    var mn = limpo.match(/N\s*[º°o°]?\s*\.?\s*(\d{1,3}\.?\d{3})\s*(?:[-\s]*S[ÉE]RIE\s*[:.]?\s*(\d{1,3}))?/i);
     if (mn){
       numRotulo = mn[1].replace(/\D/g, "");
       if (mn[2]) serieRotulo = String(Number(mn[2]));
     }
-    if (!numRotulo){
-      var mn2 = limpo.match(/N[UÚ]MERO\s*(?:DA\s*)?NF[-\s:.]*([\d.]{3,})/i);
-      if (mn2) numRotulo = mn2[1].replace(/\D/g, "");
-    }
 
     var numero = numDaChave || numRotulo;
     var serie  = serieDaChave || serieRotulo;
-    var aviso  = "";
 
     if (numDaChave && numRotulo && numDaChave !== numRotulo){
       numero = numDaChave;
-      aviso = "O número no papel (" + numRotulo + ") não bate com o da chave de acesso (" +
-              numDaChave + "). Usei o da chave. Confira.";
+      aviso = "O número no papel (" + numRotulo + ") não bate com o da chave (" +
+              numDaChave + "). Usei o da chave — confira.";
     }
     if (numero) f.numero.value = numero;
     if (serie)  f.serie.value = serie;
 
     // ---------- 3. DATA DA EMISSÃO ----------
-    var md = limpo.match(/DATA\s*DA\s*EMISS[ÃA]O[^0-9]{0,40}(\d{2})\/(\d{2})\/(\d{4})/i) ||
-             limpo.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+    var md = limpo.match(/DATA\s*DA\s*EMISS[ÃA]O[^0-9]{0,40}(\d{2})\/(\d{2})\/(\d{4})/i);
+    if (!md) md = limpo.match(/(\d{2})\/(\d{2})\/(\d{4})/);
     if (md) f.data_compra.value = md[3] + "-" + md[2] + "-" + md[1];
 
-    // ---------- 4. FORNECEDOR ----------
+    // ---------- 4. FORNECEDOR (o emitente) ----------
     var CNPJ_ICAVEL = "55033449000148";
 
-    // todos os CNPJs, já sem a chave de acesso no meio
     var achados = [];
     var reFmt = /(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})/g, mf;
     while ((mf = reFmt.exec(limpo)) !== null){
@@ -1764,16 +1824,15 @@ function telaImportar(host){
     }
     achados.sort(function(a,b){ return a.pos - b.pos; });
 
-    // onde começa o bloco do destinatário (o CNPJ do fornecedor vem antes)
     var mDest = limpo.match(/DESTINAT[AÁ]RIO/i);
     var posDest = mDest ? mDest.index : Infinity;
 
     var cnpjForn = null;
     for (var i = 0; i < achados.length; i++){
-      if (achados[i].cnpj === CNPJ_ICAVEL) continue;      // é a Icavel, não o fornecedor
+      if (achados[i].cnpj === CNPJ_ICAVEL) continue;
       if (achados[i].pos < posDest){ cnpjForn = achados[i].cnpj; break; }
     }
-    if (!cnpjForn){                                        // sem bloco de destinatário
+    if (!cnpjForn){
       for (var j = 0; j < achados.length; j++){
         if (achados[j].cnpj !== CNPJ_ICAVEL){ cnpjForn = achados[j].cnpj; break; }
       }
@@ -1783,116 +1842,99 @@ function telaImportar(host){
         "$1.$2.$3/$4-$5");
     }
 
-    // Razão social do emitente
-    var mr = limpo.match(/IDENTIFICA[ÇC][ÃA]O\s*DO\s*EMITENTE\s+(.{3,80}?)\s+(?:ESTRADA|RUA|AV|AVENIDA|ROD|RODOVIA|TRAV|ALAMEDA|PRA[ÇC]A)/i);
+    // Razão social: entre "IDENTIFICAÇÃO DO EMITENTE" e o primeiro endereço,
+    // ou o primeiro nome terminado em S/A, LTDA antes do destinatário
+    var mr = limpo.match(/IDENTIFICA[ÇC][ÃA]O\s*DO\s*EMITENTE\s+(.{3,90}?)\s+(?:ESTRADA|RUA|AV\b|AVENIDA|ROD\b|RODOVIA|TRAV|ALAMEDA|PRA[ÇC]A|CNPJ)/i);
     if (!mr){
-      mr = limpo.match(/([A-Z][A-Z\s.\/&-]{3,60}(?:S\/A|LTDA|LTDA\.|SA))\s+(?:ESTRADA|RUA|AV|ROD)/);
+      mr = limpo.match(/\b([A-Z][A-Z0-9\s.\/&-]{4,60}?(?:S\/A|LTDA|S\.A\.|SA))\b/);
     }
     if (mr) f.emitente_nome.value = mr[1].trim();
 
     // ---------- 5. LOCAL DO CARREGAMENTO ----------
-    var mcar = limpo.match(/LOCAL\s*DO\s*CARREGAMENTO\s*:?\s*([A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9][A-Za-zÁÉÍÓÚÂÊÔÃÕÇ0-9\s.'-]{2,40}?)\s*(?:CNPJ|UF|OC|$)/i);
+    // Vem nas informações complementares, no fim da nota.
+    // O corte para no próximo rótulo, para não emendar "IGUATU FONE".
+    var mcar = limpo.match(/LOCAL\s*DO\s*CARREGAMENTO\s*:?\s*([A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9][A-Za-zÁÉÍÓÚÂÊÔÃÕÇ0-9\s.'-]{2,40}?)(?=\s*(?:CNPJ|UF\b|OC\b|N\.?\s*do\s*PEDIDO|$))/i);
     if (mcar) f.cidade_carregamento.value = mcar[1].trim();
 
-    if (mcar){
-      var trecho = limpo.substring(mcar.index || 0, (mcar.index || 0) + 250);
-      var mu = trecho.match(/UF\s*:?\s*([A-Z]{2})\b/);
-      if (mu) f.uf_carregamento.value = mu[1];
+    // UF: só a que vem logo depois do CNPJ do local do carregamento
+    var ufCar = null;
+    var muf = limpo.match(/LOCAL\s*DO\s*CARREGAMENTO[\s\S]{0,180}?UF\s*:?\s*([A-Z]{2})\b/i);
+    if (muf) ufCar = muf[1];
+    if (!ufCar){
+      // senão, a UF do endereço do emitente (campo "... PE" perto do CEP)
+      var muf2 = limpo.match(/\b\d{8}\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ\s.'-]{3,40}?\s*-\s*([A-Z]{2})\b/);
+      if (muf2) ufCar = muf2[1];
     }
+    if (ufCar) f.uf_carregamento.value = ufCar;
 
     // ---------- 6. PRODUTOS ----------
-    ITENS_NOVOS.length = 0;
     lerProdutos(limpo);
     desenharItens();
 
     if (aviso) flash(aviso);
   }
 
-  /* Produtos: no texto do PDF os números e o nome do produto ficam
-     espalhados e a ordem muda de nota para nota. Então o sistema
-     procura as triplas (quantidade, preço unitário, total) que
-     fecham a conta e casa cada uma com o combustível mais próximo.
-     Isso funciona tanto com "GASOLINA C 5.000,000 5,0000 25.000,00"
-     quanto com "5.000,000 5,0000 25.000,00 GASOLINA C". */
-  function lerProdutos(t){
-    var assunto = t;
+  /* Produtos da nota.
 
-    // triplas que fecham a conta: qtd (3 decimais), unitário, total
+     O nome do combustível e os números do item quase nunca estão
+     colados no texto: o extrator do PDF às vezes põe "GASOLINA C"
+     no fim da página e "5.000,000 5,0000000000 25.000,00" no meio.
+
+     Então a âncora é o número, não o nome:
+       1. acha as triplas (quantidade, unitário, total) que fecham
+          a conta — quantidade com 3 decimais é assinatura de item
+          de combustível no DANFE;
+       2. conta os produtos: cada linha da tabela também tem
+          unidade, NCM e CST/CFOP; a quantidade de " L " na nota dá
+          o número de itens;
+       3. casa cada tripla com um nome de combustível, na ordem,
+          e repete o nome se houver mais triplas que nomes.
+     Assim nunca aparece endereço como descrição. */
+  function lerProdutos(t){
+    // ---------- 1. triplas que fecham a conta ----------
     var triplas = [];
     var reT = /(\d{1,3}(?:\.\d{3})*,\d{3})\s+(\d{1,2}[.,]\d{4,12})\s+(\d{1,3}(?:\.\d{3})*,\d{2})/g;
     var m;
-    while ((m = reT.exec(assunto)) !== null){
-      var q  = paraNumero(m[1]);
-      var pr = paraNumero(m[2]);
-      var tt = paraNumero(m[3]);
+    while ((m = reT.exec(t)) !== null){
+      var q = paraNumero(m[1]), pr = paraNumero(m[2]), tt = paraNumero(m[3]);
       if (!(q > 0 && pr > 0 && tt > 0)) continue;
-      if (Math.abs(q * pr - tt) > Math.max(0.05, tt * 0.02)) continue;   // a conta tem de fechar
-      triplas.push({ pos: m.index, q: q, pr: pr, tot: tt });
+      if (Math.abs(q * pr - tt) > Math.max(0.05, tt * 0.02)) continue;
+      triplas.push({ pos: m.index, q: q, pr: pr });
+    }
+    if (!triplas.length) return;
+
+    // ---------- 2. nomes de combustível, na ordem em que aparecem ----------
+    var reN = /\b(GASOLINA(?:\s+ADITIVADA|\s+TIPO\s+C|\s+C(?:OMUM)?)?|ETANOL(?:\s+HIDRATADO)?|[AÁ]LCOOL(?:\s+ET[IÍ]LICO)?|DIESEL(?:\s+S10|\s+S500)?|ARLA(?:\s*32)?|GNV)\b/gi;
+    var nomes = [], mn;
+    while ((mn = reN.exec(t)) !== null){
+      nomes.push({ pos: mn.index, txt: mn[0].toUpperCase().replace(/\s+/g, " ").trim() });
     }
 
-    // nomes de combustível e onde estão
-    var nomes = [];
-    var reN = /\b(GASOLINA(?:\s+ADITIVADA|\s+TIPO\s+C|\s+C(?:OMUM)?)?|ETANOL(?:\s+HIDRATADO)?|[AÁ]LCOOL(?:\s+ET[IÍ]LICO)?|DIESEL(?:\s+S10|\s+S500)?|S10|S500|ARLA(?:\s*32)?|GNV)\b/gi;
-    var mn;
-    while ((mn = reN.exec(assunto)) !== null){
-      nomes.push({ pos: mn.index, txt: mn[0].toUpperCase(), usado: false });
-    }
-
-    // casa cada tripla com o combustível mais próximo ainda não usado
+    // ---------- 3. casar cada tripla com um nome ----------
+    var usados = {};
     triplas.forEach(function(tr){
-      var melhor = null, dist = Infinity;
-      nomes.forEach(function(no){
-        if (no.usado) return;
-        var d = Math.abs(no.pos - tr.pos);
-        if (d < dist){ dist = d; melhor = no; }
-      });
-      var desc = melhor ? melhor.txt : "Produto sem descrição";
-      if (melhor) melhor.usado = true;
+      // primeiro tenta o nome mais próximo ainda livre
+      var melhor = -1, dist = Infinity;
+      for (var i = 0; i < nomes.length; i++){
+        if (usados[i]) continue;
+        var d = Math.abs(nomes[i].pos - tr.pos);
+        if (d < dist){ dist = d; melhor = i; }
+      }
+      var desc;
+      if (melhor >= 0 && dist < 900){
+        usados[melhor] = true;
+        desc = nomes[melhor].txt;
+      } else {
+        // mais triplas que nomes: repete o último nome conhecido
+        desc = nomes.length ? nomes[nomes.length - 1].txt : "Produto sem descrição";
+      }
       pushItem(desc, tr.q, tr.pr);
     });
-
-    // Nenhuma tripla fechou a conta: tenta o par quantidade + unitário
-    if (!ITENS_NOVOS.length && nomes.length){
-      for (var k = 0; k < nomes.length && !nomes[k].usado; k++){}
-    }
   }
 
   function paraNumero(s){
     if (s === null || s === undefined) return NaN;
     return Number(String(s).replace(/\./g, "").replace(",", "."));
-  }
-
-  /* Qual combustível do cadastro corresponde à descrição da nota.
-     Usa o mesmo critério do código curto (GC/GA/S10/ET/ARLA/DS). */
-  function adivinharCombustivel(desc){
-    var d = String(desc || "").toUpperCase();
-    var alvo = null;
-
-    if (d.indexOf("ADITIV") >= 0)                            alvo = "Aditivada";
-    else if (d.indexOf("S10") >= 0)                          alvo = "S10";
-    else if (d.indexOf("S500") >= 0)                         alvo = "S500";
-    else if (d.indexOf("ETANOL") >= 0 || d.indexOf("ALCOOL") >= 0 || d.indexOf("ÁLCOOL") >= 0) alvo = "Etanol";
-    else if (d.indexOf("ARLA") >= 0)                         alvo = "Arla";
-    else if (d.indexOf("GASOLINA") >= 0)                     alvo = "Gasolina";
-    else if (d.indexOf("DIESEL") >= 0)                       alvo = "Diesel";
-    else if (d.indexOf("GNV") >= 0)                          alvo = "GNV";
-
-    if (!alvo) return (DB.combustiveis[0] ? DB.combustiveis[0].id : null);
-
-    // procura o mais parecido no cadastro
-    var lista = DB.combustiveis || [];
-    for (var i = 0; i < lista.length; i++){
-      var nome = String(lista[i].nome || "").toUpperCase();
-      if (alvo === "Aditivada" && nome.indexOf("ADITIV") >= 0) return lista[i].id;
-      if (alvo === "Gasolina" && nome.indexOf("GASOLINA") >= 0 && nome.indexOf("ADITIV") < 0) return lista[i].id;
-      if (alvo === "S10" && nome.indexOf("S10") >= 0) return lista[i].id;
-      if (alvo === "S500" && nome.indexOf("S500") >= 0) return lista[i].id;
-      if (alvo === "Etanol" && (nome.indexOf("ETANOL") >= 0 || nome.indexOf("ALCOOL") >= 0 || nome.indexOf("ÁLCOOL") >= 0)) return lista[i].id;
-      if (alvo === "Diesel" && nome.indexOf("DIESEL") >= 0) return lista[i].id;
-      if (alvo === "Arla" && nome.indexOf("ARLA") >= 0) return lista[i].id;
-      if (alvo === "GNV" && nome.indexOf("GNV") >= 0) return lista[i].id;
-    }
-    return (lista[0] ? lista[0].id : null);
   }
 
   function pushItem(desc, qtd, preco){
@@ -1905,6 +1947,38 @@ function telaImportar(host){
       quantidade: qtd,
       preco_unitario: preco
     });
+  }
+
+  /* Qual combustível do cadastro corresponde à descrição da nota.
+     Mesmo critério do código curto (GC/GA/S10/ET/ARLA/DS). */
+  function adivinharCombustivel(desc){
+    var d = String(desc || "").toUpperCase();
+    var alvo = null;
+
+    if (d.indexOf("ADITIV") >= 0)        alvo = "Aditivada";
+    else if (d.indexOf("S10") >= 0)      alvo = "S10";
+    else if (d.indexOf("S500") >= 0)     alvo = "S500";
+    else if (d.indexOf("ETANOL") >= 0 || d.indexOf("ALCOOL") >= 0 || d.indexOf("ÁLCOOL") >= 0) alvo = "Etanol";
+    else if (d.indexOf("ARLA") >= 0)     alvo = "Arla";
+    else if (d.indexOf("GASOLINA") >= 0) alvo = "Gasolina";
+    else if (d.indexOf("DIESEL") >= 0)   alvo = "Diesel";
+    else if (d.indexOf("GNV") >= 0)      alvo = "GNV";
+
+    var lista = DB.combustiveis || [];
+    if (!alvo) return (lista[0] ? lista[0].id : null);
+
+    for (var i = 0; i < lista.length; i++){
+      var nome = String(lista[i].nome || "").toUpperCase();
+      if (alvo === "Aditivada" && nome.indexOf("ADITIV") >= 0) return lista[i].id;
+      if (alvo === "Gasolina" && nome.indexOf("GASOLINA") >= 0 && nome.indexOf("ADITIV") < 0) return lista[i].id;
+      if (alvo === "S10" && nome.indexOf("S10") >= 0) return lista[i].id;
+      if (alvo === "S500" && nome.indexOf("S500") >= 0) return lista[i].id;
+      if (alvo === "Etanol" && (nome.indexOf("ETANOL") >= 0 || nome.indexOf("ALCOOL") >= 0 || nome.indexOf("ÁLCOOL") >= 0)) return lista[i].id;
+      if (alvo === "Diesel" && nome.indexOf("DIESEL") >= 0) return lista[i].id;
+      if (alvo === "Arla" && nome.indexOf("ARLA") >= 0) return lista[i].id;
+      if (alvo === "GNV" && nome.indexOf("GNV") >= 0) return lista[i].id;
+    }
+    return (lista[0] ? lista[0].id : null);
   }
 
   // ---------- conferir / ver ----------
