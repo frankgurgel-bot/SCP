@@ -111,6 +111,12 @@ nav button:hover{background:#f1f5f9;color:var(--azul)}
 nav button.ativo{background:var(--azul);color:#fff}
 nav button svg{flex-shrink:0;opacity:.9}
 .pe-lateral{border-top:1px solid var(--linha);padding:12px}
+/* etiqueta fixa da versão, no canto de toda tela */
+.etiqueta-versao{position:fixed;right:10px;bottom:10px;z-index:9998;
+  background:rgba(15,23,42,.88);color:#fff;font-size:11px;font-weight:700;
+  padding:4px 10px;border-radius:20px;letter-spacing:.02em;
+  pointer-events:none;box-shadow:0 2px 8px rgba(15,23,42,.25)}
+@media (max-width:640px){ .etiqueta-versao{right:8px;bottom:8px;font-size:10px;padding:3px 8px} }
 .selo-versao{display:inline-block;margin-bottom:10px;padding:3px 9px;border-radius:20px;
   background:#e8f1f9;color:#1f6fb2;font-size:10.5px;font-weight:700;letter-spacing:.4px}
 .usuario{margin-bottom:8px;padding:0 4px}
@@ -236,7 +242,7 @@ tbody tr:hover{background:#f8fafc}
 
     <button class="btn sec" id="btnInstalarLogin" style="width:100%;margin-top:2px">Instalar App</button>
     <p class="dica-login" id="dicaInstalarLogin" hidden style="text-align:center;margin-top:8px"></p>
-    <p class="rodape-versao"><span id="versaoLogin">V 0.0.18</span> · <span id="quemEntrou"></span></p>
+    <p class="rodape-versao"><span id="versaoLogin">V 0.0.20</span> · <span id="quemEntrou"></span></p>
   </div>
 </div>
 
@@ -253,7 +259,7 @@ tbody tr:hover{background:#f8fafc}
     </div>
     <nav id="menu"></nav>
     <div class="pe-lateral">
-      <div class="selo-versao" id="versaoSelo">V 0.0.1</div>
+      <div class="selo-versao" id="versaoSelo">V 0.0.20</div>
       <div class="usuario"><strong>Frank</strong><span>Administrador</span></div>
       <button class="btn" style="width:100%;height:34px;font-size:12.5px;margin-bottom:6px" id="btnInstalarLateral">Instalar App</button>
       <button class="btn sec" style="width:100%;height:34px;font-size:12.5px" id="btnSair">Sair</button>
@@ -269,7 +275,7 @@ tbody tr:hover{background:#f8fafc}
           </svg>
         </div>
         <div class="logo-txt"><strong style="font-size:13px">Auto Posto Icavel</strong>
-          <span id="versaoTopoMobile" style="font-size:10px;color:#94a3b8;font-weight:600">V 0.0.1</span>
+          <span id="versaoTopoMobile" style="font-size:10px;color:#94a3b8;font-weight:600">V 0.0.20</span>
         </div>
       </div>
       <div style="display:flex;gap:6px">
@@ -282,10 +288,15 @@ tbody tr:hover{background:#f8fafc}
     <main id="view"></main>
     <div class="rodape">
       <span>Auto Posto Icavel · dados salvos neste navegador</span>
-      <span id="versaoRodape">V 0.0.1</span>
+      <span id="versaoRodape">V 0.0.20</span>
     </div>
   </div>
+
 </div>
+
+<!-- Versão sempre à vista: fica fixa no canto de TODA tela,
+     inclusive no login e nas telas que rolam muito. -->
+<div id="etiquetaVersao" class="etiqueta-versao" title="Versão do sistema">V 0.0.20</div>
 
 <div class="flash" id="flash"></div>
 
@@ -977,7 +988,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.0.18";
+var VERSAO = "V 0.0.20";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -1551,8 +1562,8 @@ function telaPostos(host){
       '<form id="fPosto" class="form-linha">' +
         '<div class="campo" style="flex:1.6"><label>Nome do posto</label>' +
           '<input name="nome" placeholder="Ex.: Auto Posto Icavel — Iguatu" required></div>' +
-        '<div class="campo" style="flex:1.6"><label>Razão social</label>' +
-          '<input name="razao_social" placeholder="razão social da empresa"></div>' +
+        '<div class="campo" style="flex:1.6"><label>Razão social (é o nome que vem na NF)</label>' +
+          '<input name="razao_social" placeholder="AUTO POSTO ICAVEL LTDA"></div>' +
         '<div class="campo"><label>CNPJ</label><input name="cnpj" placeholder="00.000.000/0000-00"></div>' +
         '<div class="campo"><label>Inscrição estadual</label><input name="ie"></div>' +
         '<div class="campo" style="flex:1.6"><label>Endereço (rua/avenida)</label><input name="endereco"></div>' +
@@ -2082,10 +2093,65 @@ function montarTextoPorPosicao(itens){
    O banco tem a mesma regra em posto_do_destinatario(); aqui é para
    a tela já mostrar o posto certo antes de gravar.
    ============================================================ */
-var EMPRESAS_PADRAO = [
-  { nome: "AUTO POSTO ICAVEL COMERCIO DE COMBUSTIVEIS LTDA", posto: "Posto 1", cnpj: "55.033.449/0001-48" },
-  { nome: "AUTO POSTO ICAVEL LTDA",                          posto: "Posto 2", cnpj: null }
-];
+/* ============================================================
+   IDENTIFICAÇÃO DA EMPRESA COMPRADORA NA NF
+
+   Regra do dono (31/12/2026):
+     "para identificação da empresa na NF de compra basta que o
+      nome/razão que esteja na NF exista no cadastro de Postos"
+
+   Ou seja: o cadastro de POSTOS é a fonte da verdade. Se a nota
+   trouxer uma razão social que existe lá, o posto é aquele.
+
+   Os nomes considerados para cada posto, na ordem:
+     1. o nome do posto           (ex.: "Posto 1")
+     2. a razão social do posto   (ex.: "AUTO POSTO ICAVEL LTDA")
+     3. as regras extras de empresas_posto, se você cadastrar
+        uma variação do nome que não está em nenhum dos dois
+
+   A comparação ignora acento, pontuação, "LTDA"/"S/A"/"ME" e
+   espaços — porque na nota o nome vem com pontos e vírgulas e no
+   cadastro quase nunca vem igual.
+   ============================================================ */
+
+/* Formas reduzidas que não ajudam a identificar nada. */
+var RUIDO_EMPRESA = ["LTDA","SA","S/A","S A","ME","EPP","EIRELI","CIA","" ];
+
+/* Normaliza um nome de empresa para comparar: sem acento, sem
+   pontuação, sem as formas societárias e com um espaço só. */
+function chaveEmpresa(nome){
+  var t = semAcento(nome || "")
+    .replace(/[^A-Z0-9 ]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  // tira o ruído do fim e do meio (LTDA, SA, ME...)
+  var palavras = t.split(" ").filter(function(p){
+    return p && RUIDO_EMPRESA.indexOf(p) < 0;
+  });
+  return palavras.join(" ");
+}
+
+/* Todas as empresas que o sistema reconhece como compradoras,
+   montadas a partir do cadastro de POSTOS + regras extras. */
+function empresasCompradoras(){
+  var lista = [];
+
+  // ---- do cadastro de postos ----
+  (DB.postos || []).forEach(function(p){
+    if (p.nome)            lista.push({ nome: p.nome,            posto: p.nome, cnpj: p.cnpj || null, origem: "posto" });
+    if (p.razao_social && chaveEmpresa(p.razao_social) !== chaveEmpresa(p.nome)){
+      lista.push({ nome: p.razao_social, posto: p.nome, cnpj: p.cnpj || null, origem: "razao do posto" });
+    }
+  });
+
+  // ---- regras extras, se existirem ----
+  (DB.empresas_posto || []).forEach(function(x){
+    if (x.nome && x.posto) lista.push({ nome: x.nome, posto: x.posto, cnpj: x.cnpj || null, origem: "regra extra" });
+  });
+
+  return lista;
+}
 
 function semAcento(s){
   return String(s || "").toUpperCase()
@@ -2095,33 +2161,131 @@ function semAcento(s){
 
 /* Devolve o posto do destinatário, ou "" quando não reconhece. */
 function postoDoDestinatario(texto){
-  var t = semAcento(texto);
-  if (!t.trim()) return "";
-
-  var empresas = (DB.empresas_posto && DB.empresas_posto.length ? DB.empresas_posto : EMPRESAS_PADRAO)
-    .slice()
-    .sort(function(a, b){ return (b.nome || "").length - (a.nome || "").length; });
-
-  for (var i = 0; i < empresas.length; i++){
-    var alvo = semAcento(empresas[i].nome);
-    if (alvo && t.indexOf(alvo) >= 0) return empresas[i].posto;
-  }
-  return "";
+  var achou = acharDestinatario(texto);
+  if (!achou) return "";
+  var e = empresasCompradoras().filter(function(x){ return x.nome === achou; })[0];
+  return e ? e.posto : "";
 }
 
-/* Acha o nome do destinatário no texto da nota. */
+/* ============================================================
+   RECONHECIMENTO COM AVISO DE TRUNCAGEM
+
+   Regra do dono (31/12/2026):
+     "quando importamos uma nota e na NF o sistema identifica
+      alguma truncagem no nome/razão do posto ele coloca o nome
+      para confirmação pelo usuário antes de subir"
+
+   Quando o nome vem inteiro na nota, o sistema decide sozinho.
+   Quando vem cortado (a DANFE corta a razão social por causa da
+   largura da coluna), o sistema aponta qual trecho leu e PEDE
+   CONFIRMAÇÃO antes de gravar.
+
+   Devolve: { tipo, posto, nome, trecho, certeza }
+     tipo = "exato"    -> casou o nome completo
+     tipo = "parcial"  -> casou um pedaço (truncado): confirmar
+     tipo = "nenhum"   -> não reconheceu
+   ============================================================ */
+function reconhecerComprador(texto){
+  var vazio = { tipo:"nenhum", posto:"", nome:"", trecho:"", certeza:0 };
+  if (!texto || !String(texto).trim()) return vazio;
+
+  var palavrasNF = chaveEmpresa(texto).split(" ").filter(Boolean);
+  if (!palavrasNF.length) return vazio;
+
+  var melhor = null;
+
+  /* Regra de comparação (o que faz a truncagem ser detectada):
+     
+     As palavras do nome cadastrado têm de aparecer NA ORDEM na
+     nota. Cada palavra admite corte: "COMBUST" casa com
+     "COMBUSTIVEIS".
+     
+       - se uma palavra DIVERGE (ICARAI x ICAVEL), o cadastro é
+         descartado — não é o mesmo posto;
+       - se as palavras da nota ACABAM antes das do cadastro, o
+         nome veio TRUNCADO: pede confirmação;
+       - se todas as palavras do cadastro aparecem, é EXATO.
+     
+     Entre os candidatos vence quem cobriu mais letras do nome,
+     porque o nome mais longo é o mais específico. Empate: fica o
+     exato. */
+  empresasCompradoras().forEach(function(e){
+    var alvo = chaveEmpresa(e.nome);
+    if (!alvo) return;
+    var palavrasAlvo = alvo.split(" ").filter(Boolean);
+    if (!palavrasAlvo.length) return;
+
+    var i = 0, j = 0, letras = 0, primeiraNaNF = -1;
+    var cortouDentroDaPalavra = false;
+
+    while (i < palavrasAlvo.length && j < palavrasNF.length){
+      var t = palavrasAlvo[i], w = palavrasNF[j];
+      var igual    = (w === t);
+      var cortada  = (w.length >= 4 && t.indexOf(w) === 0);   // a nota cortou a palavra
+      var maior    = (t.length >= 4 && w.indexOf(t) === 0);   // a nota trouxe a mais
+      var bate = igual || cortada || maior;
+      if (!bate) return;                 // divergiu: não é este posto
+      // corte DENTRO da palavra (COMBUST x COMBUSTIVEIS) também é
+      // truncagem: o nome não veio inteiro na nota
+      if (cortada && !igual) cortouDentroDaPalavra = true;
+      if (primeiraNaNF < 0) primeiraNaNF = j;
+      letras += w.length;
+      i++; j++;
+    }
+
+    if (i < 2) return;                   // menos de 2 palavras: fraco demais
+
+    // exato só quando o nome veio INTEIRO; qualquer corte pede confirmação
+    var tipo = (i === palavrasAlvo.length && !cortouDentroDaPalavra) ? "exato" : "parcial";
+    var trecho = palavrasNF.slice(primeiraNaNF === -1 ? 0 : primeiraNaNF, j).join(" ");
+
+    // quantas letras do nome cadastrado foram cobertas
+    var cobertura = letras / alvo.length;
+
+    // parcial exige cobrir um pedaço que já identifique a empresa
+    if (tipo === "parcial" && i < 2) return;
+    if (tipo === "parcial" && cobertura < 0.45 && !cortouDentroDaPalavra) return;
+
+    var cand = {
+      tipo: tipo, posto: e.posto, nome: e.nome, trecho: trecho,
+      certeza: Math.round(cobertura * 100), letras: letras
+    };
+
+    if (!melhor) { melhor = cand; return; }
+    if (cand.letras > melhor.letras) { melhor = cand; return; }
+    if (cand.letras === melhor.letras &&
+        cand.tipo === "exato" && melhor.tipo === "parcial") melhor = cand;
+  });
+
+  if (!melhor) return vazio;
+  if (melhor.tipo === "exato") melhor.certeza = 100;
+  return melhor;
+}
+
+/* Acha o nome do comprador no texto da nota, comparando pelo
+   nome normalizado. Vence o nome mais longo que casar — porque
+   "AUTO POSTO ICAVEL COMERCIO DE COMBUSTIVEIS" é mais específico
+   que "AUTO POSTO ICAVEL". */
 function acharDestinatario(texto){
-  var t = (" " + texto + " ").replace(/\s+/g, " ");
-  var empresas = (DB.empresas_posto && DB.empresas_posto.length ? DB.empresas_posto : EMPRESAS_PADRAO);
-  var tt = semAcento(t);
-  var achou = null;
-  empresas.forEach(function(e){
-    var alvo = semAcento(e.nome);
-    if (alvo && tt.indexOf(alvo) >= 0){
-      if (!achou || e.nome.length > achou.length) achou = e.nome;
+  var tt = " " + chaveEmpresa(texto) + " ";
+  if (!tt.trim()) return "";
+
+  var achou = null, achouChave = "";
+
+  empresasCompradoras().forEach(function(e){
+    var alvo = chaveEmpresa(e.nome);
+    if (!alvo) return;
+    // exige a expressão inteira, com espaço dos dois lados, para
+    // "ICAVEL" não casar dentro de "ICAVELZINHO"
+    if (tt.indexOf(" " + alvo + " ") >= 0){
+      if (alvo.length > achouChave.length){
+        achou = e.nome;
+        achouChave = alvo;
+      }
     }
   });
-  return achou;
+
+  return achou || "";
 }
 
 /* ============================================================
@@ -2243,6 +2407,41 @@ async function montarLote(arquivos){
 
   LOTE = lidas;
   desenharLote();
+}
+
+/* Mostra, na tela da importação, o que o sistema leu no destinatário
+   e pede confirmação quando o nome veio truncado. */
+function mostrarAvisoComprador(recon, formulario){
+  var caixa = document.getElementById("avisoComprador");
+  if (!caixa){
+    caixa = document.createElement("div");
+    caixa.id = "avisoComprador";
+    var alvo = formulario || document.getElementById("fImport");
+    if (alvo && alvo.parentNode) alvo.parentNode.insertBefore(caixa, alvo);
+    else return;
+  }
+
+  if (recon.tipo === "exato"){
+    caixa.innerHTML = '<div class="aviso-lista" style="background:#f0fdf4;border-color:#bbf7d0;color:#166534">' +
+      '<strong>Empresa identificada na NF:</strong> ' + esc(recon.nome) +
+      ' → <strong>' + esc(recon.posto) + '</strong></div>';
+    return;
+  }
+
+  if (recon.tipo === "parcial"){
+    caixa.innerHTML = '<div class="aviso-lista" style="background:#fffbeb;border-color:#fde68a;color:#92400e">' +
+      '<strong>O nome do destinatário veio cortado na NF.</strong><br>' +
+      'O sistema leu <strong>"' + esc(recon.trecho) + '"</strong> e entende que é ' +
+      '<strong>' + esc(recon.nome) + '</strong> (' + esc(recon.posto) + ').<br>' +
+      '<span style="font-size:11.5px">Confira o campo <strong>Posto de destino</strong> abaixo. ' +
+      'Se estiver certo, é só salvar.</span></div>';
+    return;
+  }
+
+  caixa.innerHTML = '<div class="aviso-lista" style="background:#fef2f2;border-color:#fecaca;color:#991b1b">' +
+    '<strong>Não reconheci a empresa na NF.</strong><br>' +
+    'O nome lido não confere com nenhum posto cadastrado. ' +
+    'Preencha a <strong>razão social</strong> do posto no cadastro de Postos ou escolha o posto abaixo.</div>';
 }
 
 /* Roda a leitura de uma nota e devolve os campos, sem mexer na tela. */
@@ -2741,6 +2940,24 @@ function telaImportar(host){
       if (!f.data_compra.value || !f.numero.value.trim()){ alert("Informe a data da compra e o número da NF."); return; }
       if (!ITENS_NOVOS.length){ alert("Adicione pelo menos um produto."); return; }
 
+      // ---- nome do destinatário veio cortado na NF? confirma antes ----
+      var recon = window._reconComprador;
+      if (recon && recon.tipo === "parcial"){
+        var escolhido = f.posto.value;
+        var ok = confirm("CONFIRME A EMPRESA COMPRADORA\n\n" +
+          "Na nota o nome do destinatário veio cortado.\n" +
+          "O sistema leu: \"" + recon.trecho + "\"\n\n" +
+          "Entendeu que é: " + recon.nome + "\n" +
+          "Posto que vai receber: " + escolhido + "\n\n" +
+          "Está correto?");
+        if (!ok){
+          f.posto.focus();
+          return;
+        }
+        // fica registrado na nota que o nome foi confirmado à mão
+        window._nomeConfirmado = true;
+      }
+
       var btn = this;
       btn.disabled = true; btn.textContent = "Enviando…";
 
@@ -2780,7 +2997,9 @@ function telaImportar(host){
         caminhao_id: f.caminhao_id.value || null,
         chave_acesso: f.chave_acesso.value.replace(/\D/g, "") || null,
         valor_total_nota: ITENS_NOVOS.reduce(function(s,i){ return s + i.quantidade * i.preco_unitario; }, 0),
-        status: "pendente"
+        status: "pendente",
+        // quando o nome veio truncado e o usuário confirmou, fica gravado
+        emitente_nome: (f.emitente_nome.value.trim() || null)
       };
 
       var r = await inserir("importacoes_nf", cab);
@@ -2942,7 +3161,9 @@ function telaImportar(host){
     // A nota diz para quem vai. Isso decide o posto, e não mais
     // o primeiro da lista (o que jogava tudo no Posto 1).
     var destinatario = acharDestinatario(texto);
-    var postoDest = destinatario ? postoDoDestinatario(destinatario) : "";
+    // reconhecimento com detecção de truncagem
+    var recon = reconhecerComprador(texto);
+    var postoDest = recon.posto || "";
 
     if (postoDest && f.posto){
       var temOpcao = false;
@@ -2951,17 +3172,23 @@ function telaImportar(host){
       }
       if (temOpcao) f.posto.value = postoDest;
     }
-    window._destinatarioLido = { nome: destinatario, posto: postoDest };
+    window._destinatarioLido = { nome: recon.nome || destinatario, posto: postoDest, tipo: recon.tipo };
+    window._reconComprador = recon;
 
     // ---------- 7. PRODUTOS ----------
     lerProdutos(limpo);
     desenharItens();
+    mostrarAvisoComprador(recon, f);
 
     if (!postoDest){
       aviso = (aviso ? aviso + " " : "") +
-        "Não reconheci o destinatário da nota, então o posto ficou como está. Confira antes de salvar.";
+        "Não reconheci o destinatário da nota. Escolha o posto antes de salvar.";
+    } else if (recon.tipo === "parcial"){
+      aviso = (aviso ? aviso + " " : "") +
+        "O nome do destinatário veio cortado na nota (leu \"" + recon.trecho +
+        "\"). Confirme o posto: " + postoDest + ".";
     } else {
-      aviso = (aviso ? aviso + " " : "") + "Destinatário: " + destinatario + " → " + postoDest + ".";
+      aviso = (aviso ? aviso + " " : "") + "Destinatário: " + recon.nome + " → " + postoDest + ".";
     }
 
     if (aviso) flash(aviso);
@@ -4918,11 +5145,35 @@ function cadTransportadoras(){
    ============================================================ */
 function cadEmpresasPosto(){
   var c = document.getElementById("corpoCad");
-  var lista = (DB.empresas_posto && DB.empresas_posto.length) ? DB.empresas_posto : EMPRESAS_PADRAO;
+  // só as regras extras: o que vem do cadastro de Postos aparece
+  // num bloco separado, acima
+  var lista = (DB.empresas_posto || []);
+
+  // o que o cadastro de POSTOS já resolve, sem nenhuma regra extra
+  var doCadastro = empresasCompradoras().filter(function(x){ return x.origem !== "regra extra"; });
 
   c.innerHTML =
+    '<div class="aviso-lista" style="margin-bottom:14px;background:#f0fdf4;border-color:#bbf7d0;color:#166534">' +
+      '<strong>O cadastro de Postos já identifica a empresa na nota.</strong><br>' +
+      'Basta que o nome ou a razão social que aparece na NF exista no cadastro de Postos. ' +
+      'A comparação ignora acento, pontos, LTDA, S/A e ME. Use as regras abaixo só para ' +
+      'uma variação de nome que não esteja lá.</div>' +
+
+    '<div class="card" style="margin-bottom:14px"><h3 style="font-size:13.5px;margin-bottom:8px">' +
+      'Nomes reconhecidos hoje, vindos do cadastro de Postos</h3>' +
+      '<div class="tabela-wrap"><table><thead><tr><th>Nome na nota</th><th>Posto</th><th>De onde vem</th>' +
+      '</tr></thead><tbody>' +
+      (doCadastro.length ? doCadastro.map(function(x){
+        return '<tr><td class="negrito">' + esc(x.nome) + '</td><td>' + esc(x.posto) + '</td>' +
+          '<td style="font-size:11.5px;color:#475569">' + esc(x.origem) + '</td></tr>';
+      }).join("") : '<tr class="vazio-linha"><td colspan="3">Nenhum posto cadastrado ainda.</td></tr>') +
+      '</tbody></table></div>' +
+      '<p class="sub" style="margin-top:8px;font-size:11.5px">Falta um nome? Preencha a ' +
+      '<strong>razão social</strong> no cadastro do posto (menu Postos) — é o campo que o ' +
+      'sistema usa para reconhecer a empresa na NF.</p></div>' +
+
     '<div class="card" style="margin-bottom:14px"><h3 style="font-size:13.5px;margin-bottom:10px">' +
-      'Nova regra: destinatário da nota → posto</h3>' +
+      'Regra extra: outro nome na nota → posto</h3>' +
     '<form id="fEmp" class="form-linha">' +
       '<div class="campo" style="flex:1.8"><label>Razão social como vem na NF</label>' +
         '<input name="nome" placeholder="AUTO POSTO ICAVEL LTDA" required></div>' +
@@ -4934,7 +5185,7 @@ function cadEmpresasPosto(){
     '</form></div>' +
 
     '<div class="card tabela-card"><div class="tabela-wrap"><table><thead><tr>' +
-      '<th>Destinatário na nota</th><th>Posto</th><th>CNPJ</th><th></th>' +
+      '<th>Outro nome na nota</th><th>Posto</th><th>CNPJ</th><th></th>' +
     '</tr></thead><tbody>' +
     (lista.length ? lista.map(function(x){
       return '<tr>' +
@@ -4946,7 +5197,8 @@ function cadEmpresasPosto(){
     }).join("") : '<tr class="vazio-linha"><td colspan="4">Nenhuma regra cadastrada.</td></tr>') +
     '</tbody></table></div></div>' +
     '<div class="aviso-lista" style="margin-top:12px">Quando a nota é lida, o sistema procura o destinatário ' +
-    'nesta lista e escolhe o posto. Se não achar, pergunta na conferência.</div>';
+    'no cadastro de Postos e, depois, nestas regras extras. Se não achar nada, a nota entra como ' +
+    '<strong>a definir</strong> e o posto é escolhido na conferência.</div>';
 
   document.getElementById("fEmp").onsubmit = async function(ev){
     ev.preventDefault();
@@ -6049,6 +6301,10 @@ function mostrarApp(){
   document.getElementById("telaLogin").hidden = true;
   document.getElementById("telaApp").hidden = false;
   document.getElementById("versaoRodape").textContent = VERSAO;
+  var etq = document.getElementById("etiquetaVersao");
+  if (etq) etq.textContent = VERSAO;
+  var vl = document.getElementById("versaoLogin");
+  if (vl) vl.textContent = VERSAO;
   var selo = document.getElementById("versaoSelo");
   if (selo) selo.textContent = VERSAO;
   var topo = document.getElementById("versaoTopoMobile");
