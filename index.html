@@ -234,7 +234,9 @@ tbody tr:hover{background:#f8fafc}
       </div>
     </div>
 
-    <p class="rodape-versao"><span id="versaoLogin">V 0.0.12</span> · <span id="quemEntrou"></span></p>
+    <button class="btn sec" id="btnInstalarLogin" style="width:100%;margin-top:2px">Instalar App</button>
+    <p class="dica-login" id="dicaInstalarLogin" hidden style="text-align:center;margin-top:8px"></p>
+    <p class="rodape-versao"><span id="versaoLogin">V 0.0.13</span> · <span id="quemEntrou"></span></p>
   </div>
 </div>
 
@@ -442,16 +444,60 @@ async function recarregar(){
 }
 
 /* ---------- escrita: cada função devolve {ok, erro} ---------- */
+/* ------------------------------------------------------------
+   BLINDAGEM CONTRA COLUNA QUE NÃO EXISTE NO BANCO
+
+   Se um SQL não rodou, a tabela fica sem alguma coluna e o app
+   recebia "Could not find the 'tipo' column ... in the schema
+   cache" — um erro sem saída para quem está usando.
+
+   Agora, quando o banco recusa por causa de uma coluna que falta,
+   o app tira essa coluna do que vai gravar, tenta de novo e
+   devolve um aviso do que ficou de fora. Assim o cadastro salva
+   o que dá, e a tela diz o que precisa ser corrigido no banco.
+   ------------------------------------------------------------ */
+function colunaQueFalta(msg){
+  var m = String(msg || "").match(/Could not find the '([a-z0-9_]+)' column/i);
+  if (m) return m[1];
+  m = String(msg || "").match(/column "([a-z0-9_]+)" of relation "[^"]+" does not exist/i);
+  if (m) return m[1];
+  return null;
+}
+
+/* Tira do registro as colunas que o banco não tem, até gravar. */
+async function gravandoSemColuna(tabela, operacao, registro){
+  var limpo = {};
+  for (var k in registro) limpo[k] = registro[k];
+
+  var fora = [];
+  for (var tentativa = 0; tentativa < 8; tentativa++){
+    var r = await operacao(limpo);
+    if (!r.error) {
+      if (fora.length){
+        return { ok:true, dados: r.data,
+                 aviso: "O banco não tem a(s) coluna(s) " + fora.join(", ") +
+                        ". O resto foi gravado. Rode o SQL 21 no Supabase para guardar também esses campos." };
+      }
+      return { ok:true, dados: r.data };
+    }
+    var falta = colunaQueFalta(r.error.message);
+    if (!falta || !(falta in limpo)) return { ok:false, erro: r.error.message };
+    delete limpo[falta];
+    fora.push(falta);
+  }
+  return { ok:false, erro: "Não foi possível gravar: colunas demais faltando no banco." };
+}
+
 async function inserir(tabela, registro){
-  var r = await CLIENTE.from(tabela).insert(registro).select();
-  if (r.error) return { ok:false, erro: r.error.message };
-  return { ok:true, dados: r.data };
+  return gravandoSemColuna(tabela, function(dados){
+    return CLIENTE.from(tabela).insert(dados).select();
+  }, registro);
 }
 
 async function alterar(tabela, id, campos){
-  var r = await CLIENTE.from(tabela).update(campos).eq("id", id).select();
-  if (r.error) return { ok:false, erro: r.error.message };
-  return { ok:true, dados: r.data };
+  return gravandoSemColuna(tabela, function(dados){
+    return CLIENTE.from(tabela).update(dados).eq("id", id).select();
+  }, campos);
 }
 
 async function excluir(tabela, id){
@@ -800,7 +846,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.0.12";
+var VERSAO = "V 0.0.13";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -905,6 +951,7 @@ function gravar(tabela, registro, msgSucesso, botao, depois){
       return;
     }
     flash(msgSucesso);
+    if (r.aviso) alert(msgSucesso + "\n\nAtenção: " + r.aviso);
     if (depois) depois();
   }).catch(function(e){
     alert("Falha de conexão ao gravar: " + e.message);
@@ -4673,6 +4720,7 @@ function cadTransportadoras(){
     EDIT_TRANSP = null;
     await recarregar();
     flash(editando ? "Empresa alterada." : "Empresa incluída.");
+    if (r.aviso) alert("Empresa gravada com uma ressalva:\n\n" + r.aviso);
     ir("cadastros");
   };
 
@@ -5330,6 +5378,10 @@ window.addEventListener("beforeinstallprompt", function(ev){
   var b2 = document.getElementById("btnInstalarMobile");
   if (b1) b1.textContent = "Instalar App";
   if (b2) b2.textContent = "Instalar";
+  var b3 = document.getElementById("btnInstalarLogin");
+  if (b3) b3.textContent = "Instalar App";
+  var d3 = document.getElementById("dicaInstalarLogin");
+  if (d3) d3.hidden = true;
 });
 
 window.addEventListener("appinstalled", function(){
@@ -5338,6 +5390,8 @@ window.addEventListener("appinstalled", function(){
   var b2 = document.getElementById("btnInstalarMobile");
   if (b1) b1.textContent = "App instalado ✓";
   if (b2) b2.textContent = "Instalado ✓";
+  var b3 = document.getElementById("btnInstalarLogin");
+  if (b3) b3.textContent = "App instalado ✓";
   flash("App instalado. Procure o ícone do SCP na sua tela.");
 });
 
@@ -5474,11 +5528,24 @@ async function iniciar(){
 
   var bi1 = document.getElementById("btnInstalarLateral");
   var bi2 = document.getElementById("btnInstalarMobile");
+  var bi3 = document.getElementById("btnInstalarLogin");
   if (bi1) bi1.onclick = acionarInstalacao;
   if (bi2) bi2.onclick = acionarInstalacao;
+  if (bi3) bi3.onclick = acionarInstalacao;
   if (jaInstalado()){
     if (bi1) bi1.textContent = "App instalado ✓";
     if (bi2) bi2.textContent = "Instalado ✓";
+    if (bi3) bi3.textContent = "App instalado ✓";
+  } else if (bi3){
+    // a tela de entrada não tem o aviso do navegador na maioria dos
+    // casos (ele chega depois), então explica o caminho de cada aparelho
+    var d3 = document.getElementById("dicaInstalarLogin");
+    if (d3){
+      d3.hidden = false;
+      d3.innerHTML = ehIOS()
+        ? 'No iPhone: toque em <strong>Compartilhar</strong> e depois em <strong>Adicionar à Tela de Início</strong>.'
+        : 'Este botão instala o SCP como aplicativo no seu aparelho.';
+    }
   }
 
   // service worker: torna o app instalável e guarda os arquivos
