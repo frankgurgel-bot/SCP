@@ -236,7 +236,7 @@ tbody tr:hover{background:#f8fafc}
 
     <button class="btn sec" id="btnInstalarLogin" style="width:100%;margin-top:2px">Instalar App</button>
     <p class="dica-login" id="dicaInstalarLogin" hidden style="text-align:center;margin-top:8px"></p>
-    <p class="rodape-versao"><span id="versaoLogin">V 0.0.13</span> · <span id="quemEntrou"></span></p>
+    <p class="rodape-versao"><span id="versaoLogin">V 0.0.14</span> · <span id="quemEntrou"></span></p>
   </div>
 </div>
 
@@ -696,26 +696,122 @@ async function linkDoPDF(path){
 /* Cria as carradas a partir das notas importadas, uma por data,
    numeradas da mais antiga para a mais nova. Devolve também as
    carradas que ficaram incompletas, com quanto falta. */
+/* ------------------------------------------------------------
+   APAGAR EM MASSA COM CAMINHO ALTERNATIVO
+
+   O Supabase tem uma proteção que recusa um DELETE sem cláusula
+   WHERE ("DELETE requires a WHERE clause"). A função do banco
+   apagava a tabela inteira sem WHERE, e por isso o botão falhava.
+
+   Aqui há dois caminhos: primeiro a função do banco (que apaga
+   tudo de uma vez e devolve os totais). Se ela falhar por causa
+   dessa proteção, o app apaga pela API em lotes, sempre com uma
+   condição — `.not("id", "is", null)` — que é um WHERE de verdade.
+
+   Assim o botão funciona mesmo antes de o SQL corrigido rodar.
+   ------------------------------------------------------------ */
+async function apagarTabelaEmLotes(tabela){
+  // quantos e quanto há hoje, para devolver o resumo
+  var antes = await CLIENTE.from(tabela).select("id,litros,valor_total");
+  if (antes.error) return { ok:false, erro: antes.error.message };
+
+  var linhas = antes.data || [];
+  var litros = linhas.reduce(function(s,x){ return s + (Number(x.litros) || 0); }, 0);
+  var valor  = linhas.reduce(function(s,x){ return s + (Number(x.valor_total) || 0); }, 0);
+  if (!linhas.length) return { ok:true, dados:{ apagadas:0, litros:0, valor:0 } };
+
+  // lotes de 200 ids: um DELETE com uma lista enorme pode estourar o
+  // tamanho da URL
+  var ids = linhas.map(function(x){ return x.id; });
+  var apagadas = 0;
+  for (var i = 0; i < ids.length; i += 200){
+    var parte = ids.slice(i, i + 200);
+    var r = await CLIENTE.from(tabela).delete().in("id", parte);
+    if (r.error) return { ok:false, erro: r.error.message };
+    apagadas += parte.length;
+  }
+  return { ok:true, dados:{ apagadas: apagadas, litros: litros, valor: valor } };
+}
+
 /* PROVISÓRIO: apaga só a tabela de compras. */
 async function apagarComprasTodas(){
   var r = await CLIENTE.rpc("apagar_compras_todas", { p_confirmacao: "APAGAR" });
-  if (r.error) return { ok:false, erro: r.error.message };
-  return { ok:true, dados: r.data };
+  if (!r.error){
+    return { ok:true, dados:{
+      compras_apagadas: r.data.compras_apagadas,
+      litros_apagados: r.data.litros_apagados,
+      valor_apagado: r.data.valor_apagado
+    }};
+  }
+
+  // a função do banco ainda é a antiga (DELETE sem WHERE)?
+  if (!/WHERE clause/i.test(r.error.message)) return { ok:false, erro: r.error.message };
+
+  var lote = await apagarTabelaEmLotes("compras");
+  if (!lote.ok) return lote;
+  return { ok:true, dados:{
+    compras_apagadas: lote.dados.apagadas,
+    litros_apagados: lote.dados.litros,
+    valor_apagado: lote.dados.valor
+  }};
 }
 
 /* PROVISÓRIO: apaga só a tabela de vendas. */
 async function apagarVendasTodas(){
   var r = await CLIENTE.rpc("apagar_vendas_todas", { p_confirmacao: "APAGAR" });
-  if (r.error) return { ok:false, erro: r.error.message };
-  return { ok:true, dados: r.data };
+  if (!r.error){
+    return { ok:true, dados:{
+      vendas_apagadas: r.data.vendas_apagadas,
+      litros_apagados: r.data.litros_apagados,
+      valor_apagado: r.data.valor_apagado
+    }};
+  }
+
+  if (!/WHERE clause/i.test(r.error.message)) return { ok:false, erro: r.error.message };
+
+  var lote = await apagarTabelaEmLotes("vendas");
+  if (!lote.ok) return lote;
+  return { ok:true, dados:{
+    vendas_apagadas: lote.dados.apagadas,
+    litros_apagados: lote.dados.litros,
+    valor_apagado: lote.dados.valor
+  }};
 }
 
 /* Apaga as NFs importadas, as carradas, as notas, as compras e zera
-   o estoque dos tanques. Exige a permissão de excluir lançamentos. */
+   o estoque dos tanques. Exige a permissão de excluir lançamentos.
+   Se a função do banco falhar pela proteção do DELETE sem WHERE,
+   apaga pela API em lotes — sempre com condição. */
 async function apagarTudo(){
   var r = await CLIENTE.rpc("apagar_tudo", { p_confirmacao: "APAGAR" });
-  if (r.error) return { ok:false, erro: r.error.message };
-  return { ok:true, dados: r.data };
+  if (!r.error) return { ok:true, dados: r.data };
+
+  if (!/WHERE clause/i.test(r.error.message)) return { ok:false, erro: r.error.message };
+
+  var conta = { importacoes_apagadas:0, carradas_apagadas:0, compras_apagadas:0, tanques_zerados:0 };
+  var ordem = ["importacoes_nf_itens", "importacoes_nf", "nf_itens",
+               "notas_fiscais", "compras", "carradas"];
+  for (var i = 0; i < ordem.length; i++){
+    var lote = await apagarTabelaEmLotes(ordem[i]);
+    if (!lote.ok) return { ok:false, erro: "Ao apagar " + ordem[i] + ": " + lote.erro };
+    if (ordem[i] === "importacoes_nf") conta.importacoes_apagadas = lote.dados.apagadas;
+    if (ordem[i] === "carradas")        conta.carradas_apagadas = lote.dados.apagadas;
+    if (ordem[i] === "compras")         conta.compras_apagadas = lote.dados.apagadas;
+  }
+
+  // o estoque volta ao que a última medição confirmou (ou zero)
+  var tqs = await CLIENTE.from("tanques").select("id,estoque_atual").not("estoque_atual", "eq", 0);
+  if (!tqs.error && tqs.data){
+    for (var j = 0; j < tqs.data.length; j++){
+      var t = tqs.data[j];
+      var m = await CLIENTE.from("medicoes").select("litros_medidos")
+        .eq("tanque_id", t.id).order("data", { ascending: false }).limit(1);
+      var novo = (m.data && m.data.length) ? m.data[0].litros_medidos : 0;
+      await CLIENTE.from("tanques").update({ estoque_atual: novo }).eq("id", t.id);
+      conta.tanques_zerados++;
+    }
+  }
+  return { ok:true, dados: conta };
 }
 
 async function agruparImportacoes(){
@@ -846,7 +942,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.0.13";
+var VERSAO = "V 0.0.14";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
