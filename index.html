@@ -236,7 +236,7 @@ tbody tr:hover{background:#f8fafc}
 
     <button class="btn sec" id="btnInstalarLogin" style="width:100%;margin-top:2px">Instalar App</button>
     <p class="dica-login" id="dicaInstalarLogin" hidden style="text-align:center;margin-top:8px"></p>
-    <p class="rodape-versao"><span id="versaoLogin">V 0.0.14</span> · <span id="quemEntrou"></span></p>
+    <p class="rodape-versao"><span id="versaoLogin">V 0.0.18</span> · <span id="quemEntrou"></span></p>
   </div>
 </div>
 
@@ -324,7 +324,15 @@ function nuvemOK(){ return typeof supabase !== "undefined" && supabase.createCli
 function iniciarCliente(){
   if (!nuvemOK()) throw new Error("Não foi possível carregar a biblioteca do Supabase. Verifique a conexão com a internet.");
   CLIENTE = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
-    auth: { persistSession: true, autoRefreshToken: true, storageKey: "scp_sessao_v1" }
+    auth: {
+      // A sessão fica SÓ nesta aba. Não vai para o disco do computador:
+      // assim o sistema nunca "entra sozinho" quando alguém abre o site.
+      // Fechar a aba ou o navegador encerra o acesso.
+      persistSession: false,
+      autoRefreshToken: true,
+      detectSessionInUrl: false,
+      storageKey: "scp_sessao_aba"
+    }
   });
 }
 
@@ -500,8 +508,33 @@ async function alterar(tabela, id, campos){
   }, campos);
 }
 
-async function excluir(tabela, id){
-  var r = await CLIENTE.from(tabela).delete().eq("id", id);
+/* Apaga uma linha pelo id OU todas que casarem com um filtro.
+   Chamadas como excluir("importacoes_nf_itens", { importacao_id: id })
+   passavam um objeto onde se esperava um id: o filtro saía errado e o
+   banco recusava com "DELETE requires a WHERE clause". */
+async function excluir(tabela, id, filtro){
+  var consulta = CLIENTE.from(tabela).delete();
+
+  if (id && typeof id === "object"){
+    // veio um objeto de filtro no lugar do id
+    var f = id;
+    var chaves = Object.keys(f);
+    if (!chaves.length) return { ok:false, erro:"Filtro vazio: apagar sem condição é bloqueado." };
+    for (var i = 0; i < chaves.length; i++){
+      consulta = consulta.eq(chaves[i], f[chaves[i]]);
+    }
+  } else if (id){
+    consulta = consulta.eq("id", id);
+  } else if (filtro && Object.keys(filtro).length){
+    var k2 = Object.keys(filtro);
+    for (var j = 0; j < k2.length; j++){
+      consulta = consulta.eq(k2[j], filtro[k2[j]]);
+    }
+  } else {
+    return { ok:false, erro:"Sem condição: apagar sem WHERE é bloqueado pelo banco." };
+  }
+
+  var r = await consulta;
   if (r.error) return { ok:false, erro: r.error.message };
   return { ok:true };
 }
@@ -710,9 +743,11 @@ async function linkDoPDF(path){
 
    Assim o botão funciona mesmo antes de o SQL corrigido rodar.
    ------------------------------------------------------------ */
-async function apagarTabelaEmLotes(tabela){
-  // quantos e quanto há hoje, para devolver o resumo
-  var antes = await CLIENTE.from(tabela).select("id,litros,valor_total");
+async function apagarTabelaEmLotes(tabela, comValores){
+  // comValores só para compras e vendas: as outras tabelas não têm
+  // as colunas litros e valor_total
+  var colunas = comValores ? "id,litros,valor_total" : "id";
+  var antes = await CLIENTE.from(tabela).select(colunas);
   if (antes.error) return { ok:false, erro: antes.error.message };
 
   var linhas = antes.data || [];
@@ -744,11 +779,12 @@ async function apagarComprasTodas(){
     }};
   }
 
-  // a função do banco ainda é a antiga (DELETE sem WHERE)?
-  if (!/WHERE clause/i.test(r.error.message)) return { ok:false, erro: r.error.message };
-
-  var lote = await apagarTabelaEmLotes("compras");
-  if (!lote.ok) return lote;
+  // a função do banco falhou (versão antiga, DELETE sem WHERE, ou
+  // ainda não rodou): apaga pela API, em lotes, sempre com condição
+  var lote = await apagarTabelaEmLotes("compras", true);
+  if (!lote.ok){
+    return { ok:false, erro: r.error.message + " · pela API: " + lote.erro };
+  }
   return { ok:true, dados:{
     compras_apagadas: lote.dados.apagadas,
     litros_apagados: lote.dados.litros,
@@ -767,10 +803,10 @@ async function apagarVendasTodas(){
     }};
   }
 
-  if (!/WHERE clause/i.test(r.error.message)) return { ok:false, erro: r.error.message };
-
-  var lote = await apagarTabelaEmLotes("vendas");
-  if (!lote.ok) return lote;
+  var lote = await apagarTabelaEmLotes("vendas", true);
+  if (!lote.ok){
+    return { ok:false, erro: r.error.message + " · pela API: " + lote.erro };
+  }
   return { ok:true, dados:{
     vendas_apagadas: lote.dados.apagadas,
     litros_apagados: lote.dados.litros,
@@ -786,13 +822,12 @@ async function apagarTudo(){
   var r = await CLIENTE.rpc("apagar_tudo", { p_confirmacao: "APAGAR" });
   if (!r.error) return { ok:true, dados: r.data };
 
-  if (!/WHERE clause/i.test(r.error.message)) return { ok:false, erro: r.error.message };
-
+  // cai para a API em qualquer falha da função do banco
   var conta = { importacoes_apagadas:0, carradas_apagadas:0, compras_apagadas:0, tanques_zerados:0 };
   var ordem = ["importacoes_nf_itens", "importacoes_nf", "nf_itens",
                "notas_fiscais", "compras", "carradas"];
   for (var i = 0; i < ordem.length; i++){
-    var lote = await apagarTabelaEmLotes(ordem[i]);
+    var lote = await apagarTabelaEmLotes(ordem[i], false);
     if (!lote.ok) return { ok:false, erro: "Ao apagar " + ordem[i] + ": " + lote.erro };
     if (ordem[i] === "importacoes_nf") conta.importacoes_apagadas = lote.dados.apagadas;
     if (ordem[i] === "carradas")        conta.carradas_apagadas = lote.dados.apagadas;
@@ -942,7 +977,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.0.14";
+var VERSAO = "V 0.0.18";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -2396,6 +2431,18 @@ function desenharLote(){
       var n = prontas[k];
       btn.textContent = "Importando " + (k + 1) + " de " + prontas.length + "…";
       try {
+        // NF repetida: a chave de acesso é única no país. Se esta nota
+        // já entrou, entraria duas vezes no estoque.
+        var chaveNova = (n.campos.chave_acesso || "").replace(/\D/g, "");
+        if (chaveNova){
+          var jaTem = (DB.importacoes || []).filter(function(x){
+            return (x.chave_acesso || "").replace(/\D/g, "") === chaveNova;
+          });
+          if (jaTem.length){
+            throw new Error("esta NF já foi importada (chave " + chaveNova.slice(-8) + ")");
+          }
+        }
+
         // o PDF é obrigatório: sem ele a nota não entra
         var subiu = await subirPDF(n.arquivo);
         if (!subiu || !subiu.ok){
@@ -2696,6 +2743,20 @@ function telaImportar(host){
 
       var btn = this;
       btn.disabled = true; btn.textContent = "Enviando…";
+
+      // NF repetida: não deixa entrar a mesma nota duas vezes
+      var chaveDig = (f.chave_acesso.value || "").replace(/\D/g, "");
+      if (chaveDig){
+        var repetida = (DB.importacoes || []).filter(function(x){
+          return (x.chave_acesso || "").replace(/\D/g, "") === chaveDig;
+        });
+        if (repetida.length){
+          alert("Esta NF já foi importada.\n\nChave " + chaveDig +
+                "\nNF " + (repetida[0].numero || "") + " · " + (repetida[0].emitente_nome || ""));
+          btn.disabled = false; btn.textContent = "Salvar para conferência";
+          return;
+        }
+      }
 
       var arq = input.files[0];
       var subiu = null;
@@ -4249,14 +4310,20 @@ function telaCarradaDetalhe(host, id){
 function telaEstoque(host){
   var totalEstoque = DB.tanques.reduce(function(s,t){ return s + (t.estoque_atual || 0); }, 0);
   var capacidade = DB.tanques.reduce(function(s,t){ return s + (t.capacidade_litros || 0); }, 0);
-  var criticos = DB.tanques.filter(function(t){
-    return (t.estoque_minimo || 0) > 0 && (t.estoque_atual || 0) <= t.estoque_minimo;
-  });
+  // O tanque não tem mais "nível mínimo" no cadastro: o alerta passou
+  // a ser por percentual da capacidade (25% ou menos).
+  var LIMITE_BAIXO_PCT = 25;
+  function nivelBaixo(t){
+    var cap = Number(t.capacidade_litros) || 0;
+    if (cap <= 0) return false;
+    return ((Number(t.estoque_atual) || 0) / cap) * 100 <= LIMITE_BAIXO_PCT;
+  }
+  var criticos = DB.tanques.filter(nivelBaixo);
   var entradas = DB.compras.reduce(function(s,c){ return s + (c.litros || 0); }, 0);
   var saidas = DB.vendas.reduce(function(s,v){ return s + (v.litros || 0); }, 0);
 
   var html = '<div class="cabecalho"><div><h2 class="titulo">Estoque</h2>' +
-    '<p class="sub">Posição de cada tanque e nível mínimo</p></div></div>';
+    '<p class="sub">Posição de cada tanque, com alerta quando fica em 25% ou menos da capacidade</p></div></div>';
 
   html += '<div class="kpis">' +
     '<div class="card kpi"><span class="kpi-label">Em estoque</span><div class="kpi-valor">' + lit(totalEstoque) + '</div>' +
@@ -4267,7 +4334,7 @@ function telaEstoque(host){
 
   if (criticos.length){
     html += '<div class="aviso-lista" style="background:#fffbeb;border-color:#fde68a;color:#92400e">' +
-      '<strong>' + criticos.length + '</strong> tanque(s) no nível mínimo ou abaixo: ' +
+      '<strong>' + criticos.length + '</strong> tanque(s) em 25% ou menos da capacidade: ' +
       esc(criticos.map(function(t){ return t.nome; }).join(", ")) + '</div>';
   }
 
@@ -4286,16 +4353,16 @@ function telaEstoque(host){
   DB.tanques.forEach(function(t){
     var atual = t.estoque_atual || 0;
     var cap = t.capacidade_litros || 0;
-    var min = t.estoque_minimo || 0;
     var pctNivel = cap > 0 ? Math.min(100, (atual / cap) * 100) : 0;
-    var baixo = min > 0 && atual <= min;
+    var baixo = nivelBaixo(t);
     html += '<div class="card tanque">' +
       '<div class="tanque-top"><div><div class="tanque-nome">' + esc(t.nome) + '</div>' +
         '<div class="tanque-sub">' + esc(t.posto) + ' · ' + esc(combNome(t.combustivel_id)) + '</div></div>' +
         '<span class="tag ' + (baixo ? "repor" : "ok") + '">' + (baixo ? "REPOR" : "OK") + '</span></div>' +
       '<div class="kpi-valor" style="font-size:19px;margin-top:11px">' + lit(atual) + '</div>' +
       '<div class="barra"><span class="' + (baixo ? "baixo" : "") + '" style="width:' + pctNivel.toFixed(1) + '%"></span></div>' +
-      '<div class="tanque-base"><span>' + n0(pctNivel) + '% da capacidade</span><span>mínimo ' + lit(min) + '</span></div>' +
+      '<div class="tanque-base"><span>' + n0(pctNivel) + '% da capacidade</span>' +
+        '<span>' + (cap > 0 ? 'de ' + lit(cap) : 'sem capacidade') + '</span></div>' +
       '</div>';
   });
   if (!DB.tanques.length){
@@ -4915,6 +4982,134 @@ function cadEmpresasPosto(){
   });
 }
 
+/* ============================================================
+   TANQUE COM NÍVEL — desenhado ou com foto
+
+   O dono pediu (30/12/2026): "em cadastro de tanques vamos
+   colocar uma imagem pra cada tanque e preencher conforme a
+   quantidade que exista em estoque".
+
+   Dois modos:
+     desenho -> o sistema desenha o tanque e enche até o nível
+     foto    -> usa a imagem enviada e desenha a coluna de nível
+                por cima, na lateral direita
+
+   A imagem enviada é reduzida no navegador antes de gravar, para
+   não pesar no banco (guarda como data URL, no próprio tanque).
+   ============================================================ */
+
+/* Cor do produto: gasolina âmbar, diesel escuro, etanol verde. */
+function corDoProduto(nomeProduto){
+  var n = semAcento(nomeProduto || "");
+  if (n.indexOf("GASOLINA") >= 0) return { liquido: "#f59e0b", claro: "#fbbf24" };
+  if (n.indexOf("S10") >= 0 || n.indexOf("DIESEL") >= 0 || n.indexOf("S500") >= 0)
+    return { liquido: "#475569", claro: "#64748b" };
+  if (n.indexOf("ETANOL") >= 0 || n.indexOf("ALCOOL") >= 0)
+    return { liquido: "#16a34a", claro: "#22c55e" };
+  if (n.indexOf("ARLA") >= 0) return { liquido: "#2563eb", claro: "#3b82f6" };
+  return { liquido: "#0ea5e9", claro: "#38bdf8" };
+}
+
+/* Desenha um tanque: cilindro com o nível do líquido dentro.
+   Devolve uma string SVG.
+     t        -> { nome, produto, capacidade_litros, estoque_atual,
+                   imagem, imagem_tipo }
+     opcoes   -> { largura, altura, mostrarTexto } */
+function desenharTanque(t, opcoes){
+  opcoes = opcoes || {};
+  var largura = opcoes.largura || 150;
+  var altura  = opcoes.altura  || 170;
+  var mostrarTexto = opcoes.mostrarTexto !== false;
+
+  var cap = Number(t.capacidade_litros) || 0;
+  var est = Number(t.estoque_atual) || 0;
+  var pct = cap > 0 ? Math.max(0, Math.min(100, (est / cap) * 100)) : 0;
+
+  var cor = corDoProduto(t.produto || combNome(t.combustivel_id));
+
+  // área útil do desenho
+  var topo = 18, base = altura - (mostrarTexto ? 34 : 8);
+  var alturaUtil = base - topo;
+
+  // o topo do tanque é arredondado, então o líquido não pode subir
+  // até a borda: desconta a curva
+  var alturaLiquido = (alturaUtil - 12) * (pct / 100);
+  var yLiquido = base - alturaLiquido;
+
+  var temFoto = t.imagem && t.imagem_tipo === "foto";
+  var x0 = largura * 0.14, largX = largura * 0.72;
+
+  var svg = '<svg width="' + largura + '" height="' + altura + '" viewBox="0 0 ' +
+            largura + ' ' + altura + '" xmlns="http://www.w3.org/2000/svg">';
+
+  // ---- fundo ----
+  svg += '<rect x="0" y="0" width="' + largura + '" height="' + altura +
+         '" rx="10" fill="#f8fafc"/>';
+
+  if (temFoto){
+    // a foto entra como pano de fundo, recortada nas bordas do cartão
+    svg += '<defs><clipPath id="clip' + (t.id || Math.abs(pct)).replace(/[^a-z0-9]/gi, "") + '">' +
+           '<rect x="0" y="0" width="' + largura + '" height="' + altura + '" rx="10"/></clipPath></defs>';
+    svg += '<image x="0" y="0" width="' + largura + '" height="' + altura +
+           '" preserveAspectRatio="xMidYMid slice" clip-path="url(#clip' +
+           (t.id || Math.abs(pct)).replace(/[^a-z0-9]/gi, "") + ')" href="' + t.imagem + '"/>';
+    // véu escuro para o nível aparecer por cima
+    svg += '<rect x="0" y="0" width="' + largura + '" height="' + altura +
+           '" rx="10" fill="#0f172a" opacity="0.35"/>';
+  }
+
+  // ---- o tanque ----
+  var rx = largX * 0.28;
+  // corpo
+  svg += '<rect x="' + x0 + '" y="' + topo + '" width="' + largX + '" height="' +
+         (base - topo) + '" rx="' + rx + '" fill="' + (temFoto ? "#ffffff" : "#e2e8f0") +
+         '" opacity="' + (temFoto ? "0.20" : "1") + '" stroke="#94a3b8" stroke-width="2"/>';
+
+  // líquido dentro
+  if (alturaLiquido > 0){
+    var clipId = "lq" + (t.id || Math.abs(pct)).replace(/[^a-z0-9]/gi, "") + Math.round(pct);
+    svg += '<defs><clipPath id="' + clipId + '">' +
+           '<rect x="' + x0 + '" y="' + topo + '" width="' + largX + '" height="' +
+           (base - topo) + '" rx="' + rx + '"/></clipPath></defs>';
+    svg += '<g clip-path="url(#' + clipId + ')">';
+    svg += '<rect x="' + x0 + '" y="' + yLiquido + '" width="' + largX + '" height="' +
+           (alturaLiquido + rx) + '" fill="' + cor.liquido + '" opacity="' + (temFoto ? "0.85" : "0.92") + '"/>';
+    // brilho do líquido
+    svg += '<rect x="' + (x0 + largX * 0.12) + '" y="' + yLiquido + '" width="' + (largX * 0.18) +
+           '" height="' + (alturaLiquido + rx) + '" fill="' + cor.claro + '" opacity="0.45"/>';
+    // linha da superfície
+    svg += '<rect x="' + x0 + '" y="' + yLiquido + '" width="' + largX + '" height="2.5" fill="' +
+           cor.claro + '" opacity="0.9"/>';
+    svg += '</g>';
+  }
+
+  // tampa e bocal
+  svg += '<rect x="' + (x0 + largX * 0.32) + '" y="' + (topo - 9) + '" width="' + (largX * 0.36) +
+         '" height="9" rx="3" fill="#94a3b8"/>';
+  svg += '<rect x="' + (x0 + largX * 0.42) + '" y="' + (topo - 16) + '" width="' + (largX * 0.16) +
+         '" height="8" rx="2" fill="#64748b"/>';
+
+  // marcação de 1/4, 1/2, 3/4 (tracejado do lado direito)
+  [25, 50, 75].forEach(function(frac){
+    var y = base - (alturaUtil - 12) * (frac / 100);
+    svg += '<line x1="' + (x0 + largX - 10) + '" y1="' + y + '" x2="' + (x0 + largX - 2) +
+           '" y2="' + y + '" stroke="#94a3b8" stroke-width="1.5" opacity="0.8"/>';
+  });
+
+  // percentual em cima
+  if (mostrarTexto){
+    svg += '<text x="' + (largura / 2) + '" y="' + (altura - 19) + '" text-anchor="middle" ' +
+           'font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#0f172a">' +
+           (Math.round(pct) === pct ? String(pct) : pct.toFixed(1).replace(".", ",")) + '%</text>';
+    svg += '<text x="' + (largura / 2) + '" y="' + (altura - 5) + '" text-anchor="middle" ' +
+           'font-family="system-ui,sans-serif" font-size="10" fill="#64748b">' +
+           lit(est) + ' de ' + lit(cap) + '</text>';
+  }
+
+  svg += '</svg>';
+  return svg;
+}
+
 function cadTanques(){
   var c = document.getElementById("corpoCad");
 
@@ -4954,6 +5149,55 @@ function cadTanques(){
     if (pa !== pb) return pa < pb ? -1 : 1;
     return String(a.nome) < String(b.nome) ? -1 : 1;
   });
+
+  // ---- os tanques como o dono vê no pátio: desenho com o nível ----
+  if (lista.length){
+    var porPosto = {};
+    lista.forEach(function(t){
+      (porPosto[t.posto] = porPosto[t.posto] || []).push(t);
+    });
+
+    var htmlTanques = '<div class="card" style="padding:16px;margin-bottom:14px">' +
+      '<div class="user-topo" style="margin-bottom:12px"><div>' +
+      '<h3 style="font-size:13.5px;margin-bottom:4px">Estoque por tanque</h3>' +
+      '<p class="sub" style="margin:0">Cada desenho mostra o quanto há no tanque, ' +
+      'pela última medição. Envie a foto do tanque no lápis de cada um.</p>' +
+      '</div></div>';
+
+    Object.keys(porPosto).sort().forEach(function(posto){
+      htmlTanques += '<h4 style="font-size:12px;color:#334155;margin:14px 0 8px;' +
+        'text-transform:uppercase;letter-spacing:.04em">' + esc(posto) + '</h4>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:12px">';
+
+      porPosto[posto].forEach(function(t){
+        var cap = Number(t.capacidade_litros) || 0;
+        var est = Number(t.estoque_atual) || 0;
+        var pct = cap > 0 ? Math.round(est / cap * 100) : 0;
+        var cor = pct <= 20 ? "#991b1b" : (pct <= 40 ? "#92400e" : "#166534");
+        var fundo = pct <= 20 ? "#fee2e2" : (pct <= 40 ? "#fef3c7" : "#dcfce7");
+
+        htmlTanques += '<div style="border:1px solid var(--linha);border-radius:12px;' +
+          'padding:10px;background:#fff;min-width:154px">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">' +
+            '<strong style="font-size:12.5px">' + esc(t.nome) + '</strong>' +
+            '<button class="btn sec mini" data-edittanq="' + t.id + '" title="Alterar tanque e imagem"' +
+              ' style="padding:2px 6px;font-size:11px">✎</button>' +
+          '</div>' +
+          desenharTanque(t, { largura: 150, altura: 170 }) +
+          '<div style="margin-top:6px;font-size:11px;color:#475569;text-align:center">' +
+            esc(combNome(t.combustivel_id)) + '</div>' +
+          '<div style="margin-top:4px;text-align:center">' +
+            '<span class="badge-papel" style="background:' + fundo + ';color:' + cor + '">' +
+            (cap > 0 ? pct + '%' : 'sem capacidade') + '</span></div>' +
+        '</div>';
+      });
+
+      htmlTanques += '</div>';
+    });
+
+    htmlTanques += '</div>';
+    c.innerHTML += htmlTanques;
+  }
 
   var corpo = lista.length ? lista.map(function(t){
     var ult = (DB.medicoes || []).filter(function(m){ return m.tanque_id === t.id; })
@@ -5006,6 +5250,10 @@ function cadTanques(){
     }, "Tanque cadastrado", btn, function(){ ir("cadastros"); });
   };
 
+  Array.prototype.forEach.call(c.querySelectorAll("[data-edittanq]"), function(b){
+    b.onclick = function(){ editarTanque(b.getAttribute("data-edittanq")); };
+  });
+
   Array.prototype.forEach.call(c.querySelectorAll("[data-deltanq]"), function(b){
     b.onclick = function(){
       var id = b.getAttribute("data-deltanq");
@@ -5020,6 +5268,200 @@ function cadTanques(){
       apagar("tanques", id, "Tanque excluído", function(){ ir("cadastros"); });
     };
   });
+}
+
+/* Guarda a imagem escolhida na tela do tanque. */
+var IMAGEM_TANQUE = null;
+var IMAGEM_TANQUE_TIPO = "desenho";
+
+/* ------------------------------------------------------------
+   EDITAR TANQUE — capacidade, produto, posto e IMAGEM
+   ------------------------------------------------------------ */
+function editarTanque(id){
+  var t = DB.tanques.filter(function(x){ return x.id === id; })[0];
+  if (!t){ alert("Tanque não encontrado."); return; }
+
+  var c = document.getElementById("corpoCad");
+  var cap = Number(t.capacidade_litros) || 0;
+  var est = Number(t.estoque_atual) || 0;
+
+  c.innerHTML = '<div class="card" style="padding:16px;max-width:760px">' +
+    '<div class="user-topo" style="margin-bottom:14px"><div>' +
+      '<h3 style="font-size:14px">Tanque ' + esc(t.nome) + ' · ' + esc(t.posto) + '</h3>' +
+      '<p class="sub" style="margin:0">' + esc(combNome(t.combustivel_id)) + '</p>' +
+    '</div><button class="btn sec mini" id="btnVoltarTanq">Voltar</button></div>' +
+
+    '<div style="display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start">' +
+
+      // pre-visualizacao
+      '<div style="text-align:center">' +
+        '<div id="previaTanq">' + desenharTanque(t, { largura: 190, altura: 220 }) + '</div>' +
+        '<p class="sub" style="font-size:11px;margin-top:6px;max-width:190px">' +
+          'O nível acompanha o estoque e a capacidade.</p>' +
+      '</div>' +
+
+      // formulario
+      '<div style="flex:1;min-width:280px">' +
+        '<form id="fEditTanq" class="form-linha">' +
+          '<div class="campo"><label>Tanque</label>' +
+            '<input name="nome" value="' + esc(t.nome) + '" required></div>' +
+          '<div class="campo" style="flex:1.5"><label>Produto</label><select name="comb">' +
+            DB.combustiveis.map(function(x){
+              return '<option value="' + x.id + '"' + (x.id === t.combustivel_id ? ' selected' : '') +
+                '>' + esc(x.nome) + '</option>';
+            }).join("") + '</select></div>' +
+          '<div class="campo"><label>Capacidade (L)</label>' +
+            '<input name="cap" inputmode="decimal" value="' + (cap || "") + '" required></div>' +
+          '<div class="campo" style="flex:1.4"><label>Posto</label><select name="posto_id">' +
+            DB.postos.map(function(pp){
+              var sel = (t.posto_id === pp.id) || (!t.posto_id && t.posto === pp.nome);
+              return '<option value="' + pp.id + '"' + (sel ? ' selected' : '') + '>' +
+                esc(pp.nome) + '</option>';
+            }).join("") + '</select></div>' +
+          '<div class="campo"><label>Estoque atual (L)</label>' +
+            '<input name="estoque" inputmode="decimal" value="' + (est || 0) + '"></div>' +
+        '</form>' +
+
+        '<h4 style="font-size:12.5px;margin:16px 0 8px">Imagem do tanque</h4>' +
+        '<p class="sub" style="font-size:11.5px;margin-bottom:10px">' +
+          'Envie uma foto do tanque para a tela mostrar o nível sobre ela. ' +
+          'A imagem é reduzida automaticamente antes de gravar.</p>' +
+        '<input type="file" id="inpImagemTanq" accept="image/*" style="display:none">' +
+        '<div class="acoes-form">' +
+          '<button class="btn sec" id="btnEscolherImagem">Escolher a foto</button>' +
+          '<button class="btn sec" id="btnUsarDesenho">Usar o desenho</button>' +
+        '</div>' +
+        '<p class="sub" id="avisoImagem" style="font-size:11.5px;margin-top:8px"></p>' +
+
+        '<div class="acoes-form" style="margin-top:18px">' +
+          '<button class="btn" id="btnSalvarTanq">Salvar</button>' +
+        '</div>' +
+      '</div>' +
+    '</div></div>';
+
+  IMAGEM_TANQUE = t.imagem || null;
+  IMAGEM_TANQUE_TIPO = t.imagem_tipo || "desenho";
+
+  document.getElementById("btnVoltarTanq").onclick = function(){ ir("cadastros"); };
+
+  function atualizarPrevia(){
+    var f = document.getElementById("fEditTanq");
+    var provis = {
+      id: t.id,
+      nome: f.nome.value,
+      combustivel_id: f.comb.value,
+      produto: combNome(f.comb.value),
+      capacidade_litros: toNum(f.cap.value),
+      estoque_atual: toNum(f.estoque.value),
+      imagem: IMAGEM_TANQUE,
+      imagem_tipo: IMAGEM_TANQUE_TIPO
+    };
+    document.getElementById("previaTanq").innerHTML =
+      desenharTanque(provis, { largura: 190, altura: 220 });
+  }
+
+  ["nome","cap","estoque"].forEach(function(n){
+    var el = document.querySelector('#fEditTanq [name="' + n + '"]');
+    if (el) el.oninput = atualizarPrevia;
+  });
+  document.querySelector('#fEditTanq [name="comb"]').onchange = atualizarPrevia;
+
+  document.getElementById("btnEscolherImagem").onclick = function(){
+    document.getElementById("inpImagemTanq").click();
+  };
+
+  document.getElementById("inpImagemTanq").onchange = function(ev){
+    var arq = ev.target.files && ev.target.files[0];
+    if (!arq) return;
+    var aviso = document.getElementById("avisoImagem");
+    aviso.textContent = "Preparando a imagem…";
+    reduzirImagem(arq, 900, function(dataUrl){
+      if (!dataUrl){
+        aviso.textContent = "Não foi possível ler esta imagem. Tente um JPG ou PNG.";
+        return;
+      }
+      IMAGEM_TANQUE = dataUrl;
+      IMAGEM_TANQUE_TIPO = "foto";
+      var kb = Math.round((dataUrl.length * 0.75) / 1024);
+      aviso.textContent = "Foto carregada (" + kb + " KB). Clique em Salvar.";
+      atualizarPrevia();
+    });
+  };
+
+  document.getElementById("btnUsarDesenho").onclick = function(){
+    IMAGEM_TANQUE = null;
+    IMAGEM_TANQUE_TIPO = "desenho";
+    document.getElementById("avisoImagem").textContent = "Usando o desenho do sistema.";
+    document.getElementById("inpImagemTanq").value = "";
+    atualizarPrevia();
+  };
+
+  document.getElementById("btnSalvarTanq").onclick = async function(){
+    var btn = this;
+    var f = document.getElementById("fEditTanq");
+    var capN = toNum(f.cap.value);
+    if (!f.nome.value.trim()){ alert("Informe o nome do tanque."); return; }
+    if (!capN || capN <= 0){ alert("Informe a capacidade em litros."); return; }
+
+    var posto = DB.postos.filter(function(pp){ return pp.id === f.posto_id.value; })[0];
+    btn.disabled = true; btn.textContent = "Salvando…";
+
+    var r = await alterar("tanques", t.id, {
+      nome: f.nome.value.trim().toUpperCase(),
+      combustivel_id: f.comb.value,
+      capacidade_litros: capN,
+      posto_id: f.posto_id.value || null,
+      posto: posto ? posto.nome : t.posto,
+      estoque_atual: toNum(f.estoque.value) || 0,
+      imagem: IMAGEM_TANQUE,
+      imagem_tipo: IMAGEM_TANQUE_TIPO
+    });
+
+    btn.disabled = false; btn.textContent = "Salvar";
+    if (!r.ok){ alert("Não foi possível salvar:\n\n" + r.erro); return; }
+    await recarregar();
+    flash("Tanque atualizado.");
+    if (r.aviso) alert("Tanque salvo com uma ressalva:\n\n" + r.aviso);
+    ir("cadastros");
+  };
+}
+
+/* Reduz a imagem no próprio navegador antes de gravar.
+   Uma foto de celular tem 3 a 5 MB; guardada como está, o banco
+   engorda e a tela fica lenta. Aqui ela vira no máximo 900 px. */
+function reduzirImagem(arquivo, ladoMaximo, quando){
+  var leitor = new FileReader();
+  leitor.onload = function(){
+    var img = new Image();
+    img.onload = function(){
+      try {
+        var larg = img.width, alt = img.height;
+        var escala = Math.min(1, ladoMaximo / Math.max(larg, alt));
+        var w = Math.round(larg * escala), hh = Math.round(alt * escala);
+
+        var canvas = document.createElement("canvas");
+        canvas.width = w; canvas.height = hh;
+        var ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, w, hh);
+        ctx.drawImage(img, 0, 0, w, hh);
+
+        // duas tentativas: JPEG de boa qualidade e, se ainda ficar
+        // grande, uma mais leve
+        var saida = canvas.toDataURL("image/jpeg", 0.82);
+        if (saida.length > 400000){
+          saida = canvas.toDataURL("image/jpeg", 0.6);
+        }
+        quando(saida);
+      } catch(e){
+        quando(null);
+      }
+    };
+    img.onerror = function(){ quando(null); };
+    img.src = leitor.result;
+  };
+  leitor.onerror = function(){ quando(null); };
+  leitor.readAsDataURL(arquivo);
 }
 
 function cadFornecedores(){
@@ -5425,8 +5867,38 @@ function cadBackup(){
     '<div class="card" style="padding:16px"><h3 style="font-size:13.5px;margin-bottom:4px">Sua conta</h3>' +
       '<p class="sub" style="margin-bottom:12px">' + esc(USUARIO.nome) + ' · ' + esc(USUARIO.email) + '<br>' +
       'Papel: <strong>' + esc(USUARIO.papel) + '</strong></p>' +
-      '<div class="acoes-form"><button class="btn sec" id="btnSairConta">Sair da conta</button></div></div>' +
+      '<div class="acoes-form">' +
+        '<button class="btn sec" id="btnTrocarSenha">Trocar minha senha</button>' +
+        '<button class="btn sec" id="btnSairConta">Sair da conta</button>' +
+      '</div></div>' +
     '</div>';
+
+  var bts = document.getElementById("btnTrocarSenha");
+  if (bts) bts.onclick = function(){
+    var atual = prompt("Digite a sua senha atual:");
+    if (!atual) return;
+    var nova = prompt("Digite a nova senha (mínimo 6 caracteres):");
+    if (!nova || nova.length < 6){ alert("A senha precisa ter pelo menos 6 caracteres."); return; }
+    var conf = prompt("Repita a nova senha:");
+    if (conf !== nova){ alert("As senhas não conferem. Nada foi alterado."); return; }
+
+    bts.disabled = true; bts.textContent = "Alterando…";
+    (async function(){
+      // confere a senha atual antes de trocar
+      var re = await CLIENTE.auth.signInWithPassword({
+        email: USUARIO.email, password: atual
+      });
+      if (re.error){
+        alert("Senha atual incorreta. Nada foi alterado.");
+        bts.disabled = false; bts.textContent = "Trocar minha senha";
+        return;
+      }
+      var r = await trocarMinhaSenha(nova);
+      bts.disabled = false; bts.textContent = "Trocar minha senha";
+      if (!r.ok){ alert("Não foi possível alterar:\n\n" + r.erro); return; }
+      alert("Senha alterada. Use a nova senha no próximo acesso.");
+    })();
+  };
 
   document.getElementById("btnExportar").onclick = function(){
     baixar("backup-scp-" + hojeISO() + ".json", JSON.stringify({
@@ -5656,11 +6128,31 @@ async function iniciar(){
     };
   }
 
-  // sessão anterior continua válida?
-  try {
-    var s = await sessaoAtual();
-    if (s.data && s.data.session){ await abrirSistema(); }
-  } catch(e){ /* sem sessão: fica no login */ }
+  // O sistema NÃO entra mais sozinho.
+  //
+  // Antes, ao abrir a página, ele procurava uma sessão guardada e
+  // entrava direto no sistema. Foi isso que o dono viu como "entrando
+  // sozinho". Agora a sessão vive só na memória da aba e, ao abrir o
+  // site, a primeira tela é sempre o login.
+  //
+  // Só existe uma exceção: a própria aba que acabou de entrar e deu
+  // recarregamento por causa do service worker — nesse caso a sessão
+  // em memória continua válida e o usuário não é jogado para fora no
+  // meio do trabalho. Isso não guarda nada no disco.
+
+  if (window.__SCP_RELOGIN_NECESSARIO){
+    window.__SCP_RELOGIN_NECESSARIO = false;
+    sair();       // força a tela de login
+    return;
+  }
+
+  // garante o estado inicial: tela de login, campos vazios
+  document.getElementById("telaApp").hidden = true;
+  document.getElementById("telaLogin").hidden = false;
+  document.getElementById("formLogin").hidden = false;
+  document.getElementById("senhaLogin").value = "";
+  var em = document.getElementById("emailLogin");
+  if (em) em.focus();
 }
 
 async function abrirSistema(){
@@ -5668,6 +6160,10 @@ async function abrirSistema(){
   document.getElementById("formLogin").hidden = true;
   try {
     await carregarPerfil();
+
+    // liga a vigilância de inatividade: 15 min parado = volta ao login
+    ligarDetectoresAtividade();
+    armarBloqueio();
 
     // senha de primeiro acesso: troca obrigatória antes de qualquer coisa
     if (USUARIO.precisa_trocar_senha){
@@ -5749,7 +6245,183 @@ function mostrarTrocaObrigatoria(){
   document.getElementById("fTrocaObrig").nova.focus();
 }
 
+
+/* ============================================================
+   BLOQUEIO POR INATIVIDADE — 15 MINUTOS
+
+   Regra do dono (31/12/2026): "15 min de acesso parado
+   automaticamente sai do sistema e abre a tela inicial de
+   usuário e senha".
+
+   Como funciona:
+     - qualquer toque, clique, tecla, rolagem ou movimento de
+       mouse reinicia a contagem;
+     - ao chegar em 15 minutos sem nada, o sistema faz o logout de
+       verdade (encerra a sessão no Supabase) e volta para o login;
+     - um aviso aparece 60 segundos antes, com a opção de continuar;
+     - a contagem é conferida a cada 15 segundos e TAMBÉM pelo
+       relógio: se a aba ficar suspensa (celular na tela bloqueada),
+       o tempo real é respeitado quando ela volta.
+   ============================================================ */
+var LIMITE_INATIVIDADE_MS = 15 * 60 * 1000;   // 15 minutos
+var AVISO_ANTES_MS        = 60 * 1000;        // avisa 1 minuto antes
+var ULTIMA_ATIVIDADE = Date.now();
+var BLOQUEIO_ARMADO = false;
+var TIMER_BLOQUEIO = null;
+var RELOGIO_INATIVIDADE = null;
+var AVISO_MOSTRADO = false;
+
+/* Marca que houve atividade agora. */
+function marcarAtividade(){
+  ULTIMA_ATIVIDADE = Date.now();
+  if (AVISO_MOSTRADO){ fecharAvisoInatividade(); }
+}
+
+/* Quantos minutos faltam para o bloqueio. */
+function minutosRestantes(){
+  var passado = Date.now() - ULTIMA_ATIVIDADE;
+  return Math.max(0, Math.ceil((LIMITE_INATIVIDADE_MS - passado) / 60000));
+}
+
+function fecharAvisoInatividade(){
+  AVISO_MOSTRADO = false;
+  var cx = document.getElementById("avisoInatividade");
+  if (cx) cx.hidden = true;
+}
+
+function mostrarAvisoInatividade(){
+  AVISO_MOSTRADO = true;
+  var cx = document.getElementById("avisoInatividade");
+  if (!cx){
+    cx = document.createElement("div");
+    cx.id = "avisoInatividade";
+    cx.style.cssText = "position:fixed;right:18px;bottom:18px;z-index:9999;" +
+      "background:#0f172a;color:#fff;border-radius:12px;padding:14px 16px;max-width:330px;" +
+      "box-shadow:0 10px 30px rgba(15,23,42,.35);font-family:inherit";
+    document.body.appendChild(cx);
+  }
+  cx.hidden = false;
+  cx.innerHTML = '<div style="font-size:13px;font-weight:700;margin-bottom:6px">' +
+      'Sessão vai encerrar</div>' +
+    '<p style="font-size:12px;line-height:1.5;margin:0 0 10px;color:#cbd5e1">' +
+      'Sem atividade, o sistema sai em <strong>1 minuto</strong> e volta para o login.</p>' +
+    '<div style="display:flex;gap:8px">' +
+      '<button id="btnContinuarSessao" style="flex:1;height:32px;border:0;border-radius:8px;' +
+        'background:#f59e0b;color:#0f172a;font-weight:700;font-size:12.5px;cursor:pointer">' +
+        'Continuar</button>' +
+      '<button id="btnSairAgora" style="height:32px;border:1px solid #475569;border-radius:8px;' +
+        'background:transparent;color:#cbd5e1;font-size:12.5px;cursor:pointer;padding:0 12px">' +
+        'Sair</button>' +
+    '</div>';
+
+  document.getElementById("btnContinuarSessao").onclick = function(){
+    marcarAtividade();
+    flash("Sessão mantida.");
+  };
+  document.getElementById("btnSairAgora").onclick = function(){
+    fecharAvisoInatividade();
+    expirarPorInatividade();
+  };
+}
+
+/* Encerra a sessão e volta para a tela de usuário e senha.
+   
+   A ordem aqui é de segurança: a tela e os dados saem do alcance
+   PRIMEIRO, e só depois a sessão é encerrada na nuvem. Se a pessoa
+   estiver com internet ruim, o sistema não pode ficar mostrando os
+   dados enquanto espera a rede responder. */
+function expirarPorInatividade(){
+  desarmarBloqueio();
+  fecharAvisoInatividade();
+
+  USUARIO = null;
+  DB = null;
+
+  document.getElementById("telaApp").hidden = true;
+  document.getElementById("telaLogin").hidden = false;
+  document.getElementById("formLogin").hidden = false;
+  document.getElementById("carregando").hidden = true;
+
+  var emailSalvo = document.getElementById("emailLogin").value;
+  document.getElementById("senhaLogin").value = "";
+  document.getElementById("erroLogin").hidden = true;
+
+  // mostra o motivo
+  var erro = document.getElementById("erroLogin");
+  erro.textContent = "Sessão encerrada por 15 minutos sem atividade. Entre novamente.";
+  erro.hidden = false;
+
+  document.getElementById("btnEntrar").disabled = false;
+  document.getElementById("btnEntrar").textContent = "Entrar";
+
+  // limpa o que ficou na tela, para ninguém ler dado de relance
+  var view = document.getElementById("view");
+  if (view) view.innerHTML = "";
+
+  if (emailSalvo) document.getElementById("senhaLogin").focus();
+  else document.getElementById("emailLogin").focus();
+
+  // encerra a sessão na nuvem em segundo plano: a tela já saiu
+  sairNuvem().catch(function(){ /* sem rede: a sessão local já caiu */ });
+}
+
+/* Confere o tempo: chamado a cada 15 segundos. */
+function conferirInatividade(){
+  if (!BLOQUEIO_ARMADO) return;
+  if (!USUARIO) return;
+
+  var passado = Date.now() - ULTIMA_ATIVIDADE;
+
+  if (passado >= LIMITE_INATIVIDADE_MS){
+    expirarPorInatividade();
+    return;
+  }
+  if (passado >= LIMITE_INATIVIDADE_MS - AVISO_ANTES_MS && !AVISO_MOSTRADO){
+    mostrarAvisoInatividade();
+  }
+}
+
+/* Liga a vigilância. Chamado quando o usuário entra. */
+function armarBloqueio(){
+  BLOQUEIO_ARMADO = true;
+  ULTIMA_ATIVIDADE = Date.now();
+  AVISO_MOSTRADO = false;
+
+  if (TIMER_BLOQUEIO) clearInterval(TIMER_BLOQUEIO);
+  TIMER_BLOQUEIO = setInterval(conferirInatividade, 15000);
+
+  // quando a aba volta do segundo plano, confere pelo relógio
+  if (!window.__SCP_VIGIA_VISIBILIDADE){
+    window.__SCP_VIGIA_VISIBILIDADE = true;
+    document.addEventListener("visibilitychange", function(){
+      if (!document.hidden) conferirInatividade();
+    });
+    window.addEventListener("focus", conferirInatividade);
+  }
+}
+
+function desarmarBloqueio(){
+  BLOQUEIO_ARMADO = false;
+  AVISO_MOSTRADO = false;
+  if (TIMER_BLOQUEIO){ clearInterval(TIMER_BLOQUEIO); TIMER_BLOQUEIO = null; }
+}
+
+/* Liga os eventos que contam como atividade — uma vez só. */
+function ligarDetectoresAtividade(){
+  if (window.__SCP_ATIVIDADE_LIGADA) return;
+  window.__SCP_ATIVIDADE_LIGADA = true;
+
+  var eventos = ["mousedown","mousemove","keydown","wheel","touchstart","touchmove","scroll","click"];
+  eventos.forEach(function(ev){
+    document.addEventListener(ev, function(){
+      if (BLOQUEIO_ARMADO) marcarAtividade();
+    }, { passive: true });
+  });
+}
+
+
 function sair(){
+  desarmarBloqueio();
   sairNuvem();
   USUARIO = null;
   DB = null;

@@ -1,127 +1,150 @@
-# SCP — o que subir e onde
+SCP — V 0.0.18  ·  cache do service worker: scp-v19
+====================================================
+Pacote de 31/12/2026. Tudo o que você precisa está aqui dentro.
 
-Versão: **V 0.0.12** · cache do service worker: **scp-v13**
 
-Nesta rodada entraram três coisas: o cadastro de posto e de tanque
-refeitos, a medição diária dos tanques e dois botões provisórios de teste
-na tela Importar NF.
+⚠ LEIA A SEQUÊNCIA DOS SQLs ANTES DE QUALQUER COISA
+====================================================
 
----
+Eu consultei o seu banco na API do Supabase agora (31/12, 04h50).
+Este é o resultado REAL, não suposto:
 
-## 1. No GitHub (repo `frankgurgel-bot/SCP`, branch `main`, pasta raiz)
+FALTA no seu banco hoje:
+    colunas:  carradas.codigo
+              tanques.posto_id, tanques.ultima_medicao,
+              tanques.imagem, tanques.imagem_tipo
+              postos.numero, postos.responsavel, postos.cep
+    funções:  apagar_tudo, agrupar_importacoes, medicoes_pendentes,
+              registrar_medicoes_dia, endereco_do_posto,
+              renumerar_carradas, niveis_dos_tanques
 
-São **8 arquivos**, todos soltos na raiz, sem subpasta. Estão na pasta `web/`.
+JÁ EXISTE (não precisa mexer):
+    fornecedores.tipo, caminhoes.transportadora_id,
+    carradas.caminhao_id, importacoes_nf.carrada_id,
+    nf_itens.codigo_produto, medicoes.litros_medidos,
+    codigo_produto(), registrar_medicao(),
+    apagar_compras_todas(), apagar_vendas_todas()
 
-| Arquivo | O que é |
-|---|---|
-| `index.html` | o sistema inteiro (294.656 bytes) |
-| `sw.js` | service worker (cache **scp-v13**) |
-| `manifest.webmanifest` | nome, ícone e cor do app |
-| `icone-192.png` | ícone pequeno |
-| `icone-512.png` | ícone grande |
-| `maskable-512.png` | ícone Android |
-| `apple-touch-icon.png` | ícone do iPhone |
-| `favicon-32.png` | ícone da aba |
 
-**O `sw.js` é o que costuma ficar para trás.** Se ele não for substituído, o
-navegador continua servindo a versão antiga, mesmo com o `index.html` certo.
+--------------------------------------------------------------------
+RODE OS SQLs NESTA ORDEM — os dois primeiros NÃO apagam nada
+--------------------------------------------------------------------
 
-### Como saber se subiu certo
+  1º  _SUPABASE/22-tudo-em-ordem.sql
+      Cria o que falta: código das carradas, cadastro completo de
+      posto, tanque ligado ao posto por id, medições pendentes,
+      agrupar NFs em carradas, endereço do posto.
+      NÃO APAGA NADA. Pode rodar quantas vezes quiser.
 
-Abra `https://frankgurgel-bot.github.io/SCP/sw.js` no navegador.
-A primeira linha tem de dizer `var CACHE = "scp-v13";`.
-Se disser `scp-v12` ou menor, o `sw.js` não subiu.
+  2º  _SUPABASE/24-imagem-tanque.sql
+      Cria só a imagem do tanque (foto ou desenho) e a função que
+      calcula o nível.
+      NÃO APAGA NADA. Seguro.
 
-Depois abra o sistema e aperte **Ctrl + Shift + R**. O selo tem de mostrar
-**V 0.0.12**.
+  3º  _SUPABASE/23-apaga-nfs-estoque-imagem.sql  ← APAGA!
+      Este é o que você pediu: apaga as NFs importadas, as notas
+      fiscais, as carradas, as compras e as medições, e ZERA o
+      estoque dos tanques.
+      Rode SÓ quando quiser fazer a limpeza. Ele não tem volta.
 
----
+  Se você NÃO quiser apagar nada agora, rode só o 1º e o 2º.
+  A tela de tanques com imagem funciona sem o 3º.
 
-## 2. No Supabase (SQL Editor) — nesta ordem
+Cada arquivo termina com uma tabela de conferência.
+Todos os itens têm de sair OK.
 
-| Ordem | Arquivo | O que faz |
-|---|---|---|
-| 1º | `18-apagar-e-corrigir.sql` | apaga NFs, carradas e compras; conserta a carrada automática e a entrada no estoque |
-| 2º | `19-posto-tanque-medicao.sql` | posto com endereço e contato, tanque ligado ao posto, medição diária |
-| 3º | `20-botoes-teste.sql` | as funções dos dois botões provisórios |
 
-O 18 **apaga** toda NF, carrada e compra, e zera o estoque dos tanques. Se já
-rodou antes, não precisa rodar de novo. O 19 e o 20 não apagam nada.
+--------------------------------------------------------------------
+GITHUB — os 8 arquivos na RAIZ do repositório
+--------------------------------------------------------------------
 
----
+Repo: frankgurgel-bot/SCP   ·   branch: main   ·   pasta: raiz
 
-## 3. Cadastro de posto
+    index.html              V 0.0.18  (o sistema)
+    sw.js                   cache scp-v19
+    manifest.webmanifest
+    icone-192.png
+    icone-512.png
+    maskable-512.png
+    apple-touch-icon.png
+    favicon-32.png
 
-Agora o posto é só a empresa:
+"Add file" > "Upload files", arraste os 8 de uma vez e CONFIRA a
+lista antes de clicar em Commit. O sw.js é o que sempre fica para
+trás — e é ele que decide qual versão o navegador carrega.
 
-- nome do posto (como aparece no sistema)
-- razão social
-- CNPJ e inscrição estadual
-- endereço completo: rua, número, complemento, bairro, cidade, UF, CEP
-- contato: telefone, e-mail, responsável
 
-A lista mostra o endereço completo numa linha e quantos tanques o posto tem.
-O sistema monta o endereço sozinho para relatório e nota.
+--------------------------------------------------------------------
+COMO CONFERIR
+--------------------------------------------------------------------
 
----
+1. https://frankgurgel-bot.github.io/SCP/sw.js
+   A primeira linha tem de dizer:   var CACHE = "scp-v19";
 
-## 4. Cadastro de tanque
+2. Abra o sistema com Ctrl + Shift + R.
+   O selo tem de mostrar:   V 0.0.18
 
-Ficou como você descreveu: **o tanque, o produto, a capacidade em litros e o
-posto**. O campo "mínimo" saiu.
+3. Recarregue a página: tem de pedir e-mail e senha.
+   Se entrar direto, o sw.js ainda é o antigo.
 
-- O posto vem do cadastro, não é digitado: se o posto mudar de nome, o tanque
-  acompanha.
-- O tanque não pode repetir o nome dentro do mesmo posto.
-- A lista mostra a capacidade, o estoque da última medição e há quanto tempo o
-  tanque não é medido ("hoje", "há 3d", "nunca medido").
-- Tanque que já tem medição não pode ser excluído — para não perder o
-  histórico.
+4. No Supabase, o resultado de cada SQL todo OK.
 
----
 
-## 5. Medição diária
+--------------------------------------------------------------------
+SEGURANÇA — como está agora (e fica assim até você mandar mexer)
+--------------------------------------------------------------------
 
-A tela mostra, no topo, o painel do dia: quantos tanques já foram medidos e
-quantos faltam, com o selo "dia completo" quando fecha tudo.
+Você pediu: "enquanto estivermos apenas testando o sistema a
+segurança pode ficar assim quando disser implemente segurança vc
+implementa essa parte". Anotado. NÃO vou mexer mais em segurança
+por conta própria.
 
-Abaixo, uma tabela com posto, tanque, produto, capacidade, estoque medido, o
-percentual cheio e o estado da medição de hoje.
+O que já está funcionando nesta versão:
 
-Você preenche os litros de cada tanque e clica em **Registrar os tanques
-preenchidos**: tudo entra de uma vez, ou nada entra. Se algum valor passar da
-capacidade do tanque, o sistema avisa e pede confirmação antes de gravar.
+  - O sistema NÃO entra mais sozinho. A sessão fica só na memória
+    da aba; ao abrir o site, a tela é sempre a de e-mail e senha.
+  - Sai sozinho em 15 MINUTOS parado, com aviso em 14 minutos e
+    botão Continuar. Ao expirar, encerra a sessão no Supabase,
+    limpa os dados da tela e volta ao login com o motivo escrito.
+  - Troca de senha pelo próprio usuário: Cadastros > Backup >
+    Sua conta > "Trocar minha senha".
+  - Nada de senha gravada no computador (zero localStorage).
+  - Nenhuma chave privada no navegador (só a chave pública).
 
-A conta da diferença é: **medição anterior + compras do período − vendas do
-período**. Quando o posto tem dois tanques do mesmo produto, o movimento é
-dividido entre eles, para a mesma venda não ser contada duas vezes.
+O que ficou DE FORA de propósito, para quando você disser
+"implemente segurança":
 
----
+  - limite de tentativas de senha (hoje não há trava)
+  - exigir senha forte (hoje aceita 123456)
+  - confirmação de e-mail no cadastro
+  - backup automático diário
+  - bloqueio de IP e registro de acesso suspeito
 
-## 6. Os dois botões provisórios
 
-Na tela **Importar NF**, num quadro amarelo tracejado:
+--------------------------------------------------------------------
+O QUE MUDOU DE FUNCIONAMENTO NESTA VERSÃO
+--------------------------------------------------------------------
 
-- **Apagar todas as compras** — limpa a tabela de compras. As NFs importadas,
-  as carradas e os PDFs **ficam**.
-- **Apagar todas as vendas** — limpa só os lançamentos de venda.
+- Tanque com IMAGEM e nível: em Cadastros > Tanques cada tanque
+  aparece com o desenho cheio até o nível do estoque (gasolina
+  âmbar, diesel cinza, etanol verde). No lápis você troca os
+  dados e envia uma FOTO do tanque — o sistema reduz a foto antes
+  de gravar e desenha a coluna de nível por cima.
+- NF repetida não entra mais duas vezes: a chave de acesso (44
+  dígitos) é conferida antes de gravar.
+- Tela de Estoque: o alerta "REPOR" passou a ser por percentual
+  (25% ou menos), porque o campo "mínimo" saiu do cadastro.
+- Os botões provisórios "Apagar todas as compras" e "Apagar todas
+  as vendas" estão em Importar NF e funcionam mesmo se a função do
+  banco falhar (o app apaga pela API em lotes).
 
-Os dois pedem a palavra **APAGAR** para confirmar. Nenhum dos dois toca em
-posto, tanque, caminhão, combustível, fornecedor, usuário, preço, medição ou
-no histórico de litros da planilha. O estoque do tanque também não muda: quem
-manda no estoque é a régua.
 
-São provisórios — quando você terminar de arrumar os dados, eu tiro.
+--------------------------------------------------------------------
+PENDÊNCIAS QUE NÃO SÃO DE SEGURANÇA
+--------------------------------------------------------------------
 
----
-
-## 7. Sequência para começar a testar
-
-1. Rode os SQLs **18, 19, 20** no Supabase.
-2. Suba os **8 arquivos** no GitHub e abra com **Ctrl + Shift + R**.
-3. Cadastre o **posto** com endereço e contato (menu Postos).
-4. Cadastre os **tanques**: tanque, produto, capacidade, posto.
-5. Faça a **primeira medição** de todos os tanques — é ela que vira a base.
-6. Importe as **NFs de compra** e confira; o estoque entra no aceite.
-7. Lance as **vendas** da planilha.
-8. Medição do dia seguinte: a diferença passa a aparecer.
+  - Importar a planilha de vendas direto pelo sistema (hoje você
+    digita venda a venda).
+  - Relatório de fechamento mensal comparando mês com mês.
+  - O bucket "notas-fiscais" no Supabase Storage precisa existir,
+    como privado, para o PDF de cada NF ser arquivado.
