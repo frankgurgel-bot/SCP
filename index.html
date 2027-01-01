@@ -242,7 +242,7 @@ tbody tr:hover{background:#f8fafc}
 
     <button class="btn sec" id="btnInstalarLogin" style="width:100%;margin-top:2px">Instalar App</button>
     <p class="dica-login" id="dicaInstalarLogin" hidden style="text-align:center;margin-top:8px"></p>
-    <p class="rodape-versao"><span id="versaoLogin">V 0.0.25</span> · <span id="quemEntrou"></span></p>
+    <p class="rodape-versao"><span id="versaoLogin">V 0.0.26</span> · <span id="quemEntrou"></span></p>
   </div>
 </div>
 
@@ -259,7 +259,7 @@ tbody tr:hover{background:#f8fafc}
     </div>
     <nav id="menu"></nav>
     <div class="pe-lateral">
-      <div class="selo-versao" id="versaoSelo">V 0.0.25</div>
+      <div class="selo-versao" id="versaoSelo">V 0.0.26</div>
       <div class="usuario"><strong>Frank</strong><span>Administrador</span></div>
       <button class="btn" style="width:100%;height:34px;font-size:12.5px;margin-bottom:6px" id="btnInstalarLateral">Instalar App</button>
       <button class="btn sec" style="width:100%;height:34px;font-size:12.5px" id="btnSair">Sair</button>
@@ -275,7 +275,7 @@ tbody tr:hover{background:#f8fafc}
           </svg>
         </div>
         <div class="logo-txt"><strong style="font-size:13px">Auto Posto Icavel</strong>
-          <span id="versaoTopoMobile" style="font-size:10px;color:#94a3b8;font-weight:600">V 0.0.25</span>
+          <span id="versaoTopoMobile" style="font-size:10px;color:#94a3b8;font-weight:600">V 0.0.26</span>
         </div>
       </div>
       <div style="display:flex;gap:6px">
@@ -288,7 +288,7 @@ tbody tr:hover{background:#f8fafc}
     <main id="view"></main>
     <div class="rodape">
       <span>Auto Posto Icavel · dados salvos neste navegador</span>
-      <span id="versaoRodape">V 0.0.25</span>
+      <span id="versaoRodape">V 0.0.26</span>
     </div>
   </div>
 
@@ -296,7 +296,7 @@ tbody tr:hover{background:#f8fafc}
 
 <!-- Versão sempre à vista: fica fixa no canto de TODA tela,
      inclusive no login e nas telas que rolam muito. -->
-<div id="etiquetaVersao" class="etiqueta-versao" title="Versão do sistema">V 0.0.25</div>
+<div id="etiquetaVersao" class="etiqueta-versao" title="Versão do sistema">V 0.0.26</div>
 
 <div class="flash" id="flash"></div>
 
@@ -386,6 +386,34 @@ async function exigirSessao(){
   if (!USUARIO) throw new Error("Sessão expirada. Entre de novo.");
 }
 
+/* LÊ O HISTÓRICO INTEIRO, EM PÁGINAS.
+
+   O Supabase devolve no máximo um número fixo de linhas por consulta
+   (1000 por padrão). O histórico tem 1.200+ dias, então uma consulta
+   só traz parte dele — e aí a importação acharia que os outros dias
+   não existem e tentaria gravá-los de novo.
+
+   Aqui a leitura vai em blocos de 1000 até acabar, e devolve no mesmo
+   formato que as outras consultas ( {data: [...]} ). */
+async function lerHistoricoCompleto(){
+  var todos = [];
+  var passo = 1000;
+  var de = 0;
+  while (true){
+    var r = await CLIENTE.from("historico_diario")
+      .select("data,p1,p2")
+      .order("data")
+      .range(de, de + passo - 1);
+    if (r.error) return { data: todos, error: r.error };
+    var lote = r.data || [];
+    for (var i = 0; i < lote.length; i++) todos.push(lote[i]);
+    if (lote.length < passo) break;
+    de += passo;
+    if (de > 20000) break;      // trava de segurança
+  }
+  return { data: todos, error: null };
+}
+
 async function carregarTudo(){
   exigirSessao();
   CARREGANDO = true;
@@ -400,7 +428,7 @@ async function carregarTudo(){
     CLIENTE.from("tanques").select("*").order("nome"),
     CLIENTE.from("vendas").select("*").order("data", { ascending:false }).limit(5000),
     CLIENTE.from("compras").select("*").order("data", { ascending:false }).limit(5000),
-    CLIENTE.from("historico_diario").select("data,p1,p2").order("data"),
+    lerHistoricoCompleto(),
     CLIENTE.from("postos").select("*").order("nome"),
     CLIENTE.from("caminhoes").select("*").order("nome"),
     CLIENTE.from("formas_pagamento").select("*").order("ordem"),
@@ -988,7 +1016,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.0.25";
+var VERSAO = "V 0.0.26";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -5620,6 +5648,7 @@ function cadImportarPlanilha(){
       '<div class="campo" style="max-width:420px"><label>Arquivo .xlsx</label>' +
         '<input type="file" id="arqPlanilha" accept=".xlsx"></div>' +
       '<div id="resultadoPlanilha" style="margin-top:14px"></div>' +
+      '<div id="resumoImportacao" style="margin-top:14px"></div>' +
     '</div>';
 
   var inp = document.getElementById("arqPlanilha");
@@ -5861,6 +5890,120 @@ function desenharPreviaPlanilha(){
   document.getElementById("btnImportarPlanilha").onclick = importarVendasDaPlanilha;
 }
 
+/* ============================================================
+   RESUMO MÊS A MÊS DEPOIS DA IMPORTAÇÃO
+
+   Pedido do dono (01/01/2027): "após a importação o sistema mostra
+   o resumo de vendas mês-a-mês totalizando ao final".
+
+   Lê o que ficou GRAVADO no banco (não o arquivo lido): assim o
+   resumo é a prova do que entrou, não a promessa do que ia entrar.
+   ============================================================ */
+function resumoPosImportacao(extra){
+  var alvo = document.getElementById("resumoImportacao");
+  if (!alvo) return;
+
+  var hist = (DB.historico || []).filter(function(h){
+    return String(h.data).slice(0,10) <= CORTE_HISTORICO;
+  });
+
+  if (!hist.length){
+    alvo.innerHTML = '<div class="card" style="padding:16px;border:1px solid #fecaca;background:#fef2f2">' +
+      '<p class="sub" style="margin:0;color:#991b1b">Nada no histórico até 31/12/2026. ' +
+      'A importação não gravou — confira a mensagem acima.</p></div>';
+    return;
+  }
+
+  // agrupa por mês
+  var meses = {};
+  hist.forEach(function(hh){
+    var ym = String(hh.data).slice(0,7);
+    if (!meses[ym]) meses[ym] = { p1:0, p2:0, dias:0 };
+    meses[ym].p1 += Number(hh.p1) || 0;
+    meses[ym].p2 += Number(hh.p2) || 0;
+    meses[ym].dias += 1;
+  });
+
+  var chaves = Object.keys(meses).sort();
+  var totP1 = 0, totP2 = 0, totDias = 0;
+  chaves.forEach(function(k){ totP1 += meses[k].p1; totP2 += meses[k].p2; totDias += meses[k].dias; });
+  var tot = totP1 + totP2;
+
+  // total por ano, para o fechamento
+  var anos = {};
+  chaves.forEach(function(k){
+    var a = k.slice(0,4);
+    if (!anos[a]) anos[a] = 0;
+    anos[a] += meses[k].p1 + meses[k].p2;
+  });
+
+  var html = '';
+  html += '<div class="card" style="padding:14px;margin-bottom:12px;border:1px solid #bbf7d0;background:#f0fdf4">' +
+    '<h3 style="font-size:13.5px;margin:0 0 6px;color:#166534">Importação concluída</h3>' +
+    '<p class="sub" style="margin:0;color:#166534">' +
+    (extra && extra.texto ? esc(extra.texto) + '<br>' : '') +
+    'No banco agora: <strong>' + n0(totDias) + ' dia(s)</strong> · ' +
+    '<strong>' + lit(tot) + '</strong> · de ' +
+    esc(chaves[0].slice(5,7) + "/" + chaves[0].slice(0,4)) + ' a ' +
+    esc(chaves[chaves.length-1].slice(5,7) + "/" + chaves[chaves.length-1].slice(0,4)) + '</p>' +
+    '</div>';
+
+  html += '<div class="card tabela-card">' +
+    '<div class="tabela-topo"><strong style="font-size:13px">Resumo de vendas mês a mês</strong>' +
+    '<span class="sub" style="font-size:11.5px">volume total por posto · o que está gravado</span></div>' +
+    '<div class="tabela-wrap"><table><thead><tr>' +
+    '<th>Mês</th><th class="num">Dias</th><th class="num">Posto 1 (L)</th><th class="num">Posto 2 (L)</th>' +
+    '<th class="num">Total (L)</th><th class="num">Média/dia</th>' +
+    '</tr></thead><tbody>';
+
+  chaves.forEach(function(k){
+    var m = meses[k];
+    var t = m.p1 + m.p2;
+    html += '<tr><td class="negrito">' + esc(mesCurto(k)) + '</td>' +
+      '<td class="num">' + n0(m.dias) + '</td>' +
+      '<td class="num">' + n0(m.p1) + '</td>' +
+      '<td class="num">' + n0(m.p2) + '</td>' +
+      '<td class="num negrito">' + n0(t) + '</td>' +
+      '<td class="num">' + n0(m.dias ? t / m.dias : 0) + '</td></tr>';
+  });
+
+  // linha de total, no fim da tabela
+  html += '<tr style="background:#f1f5f9;font-weight:700;border-top:2px solid #0f172a">' +
+    '<td>TOTAL</td>' +
+    '<td class="num">' + n0(totDias) + '</td>' +
+    '<td class="num">' + n0(totP1) + '</td>' +
+    '<td class="num">' + n0(totP2) + '</td>' +
+    '<td class="num">' + n0(tot) + '</td>' +
+    '<td class="num">' + n0(totDias ? tot / totDias : 0) + '</td></tr>';
+
+  html += '</tbody></table></div></div>';
+
+  // fechamento por ano
+  var listaAnos = Object.keys(anos).sort();
+  html += '<div class="card tabela-card" style="margin-top:12px">' +
+    '<div class="tabela-topo"><strong style="font-size:13px">Total por ano</strong></div>' +
+    '<div class="tabela-wrap"><table><thead><tr><th>Ano</th><th class="num">Litros</th>' +
+    '<th class="num">% do total</th></tr></thead><tbody>' +
+    listaAnos.map(function(a){
+      return '<tr><td class="negrito">' + esc(a) + '</td>' +
+        '<td class="num">' + n0(anos[a]) + '</td>' +
+        '<td class="num">' + pct(tot > 0 ? anos[a] / tot * 100 : 0) + '</td></tr>';
+    }).join("") +
+    '<tr style="background:#f1f5f9;font-weight:700;border-top:2px solid #0f172a">' +
+    '<td>TOTAL</td><td class="num">' + n0(tot) + '</td><td class="num">100,0%</td></tr>' +
+    '</tbody></table></div></div>';
+
+  // gráfico do volume mês a mês
+  html += '<div class="card grafico-card" style="margin-top:12px">' +
+    '<h3>Volume mês a mês</h3><p class="sub">Litros gravados no histórico, mês a mês</p>' +
+    '<div id="resumo-grafico"></div></div>';
+
+  alvo.innerHTML = html;
+
+  graficoArea(document.getElementById("resumo-grafico"), chaves.map(mesCurto),
+    chaves.map(function(k){ return Math.round(meses[k].p1 + meses[k].p2); }), "#1f6fb2");
+}
+
 /* ---- apaga o arquivo antigo no Storage (se houver) ---- */
 async function apagarArquivosDePlanilha(){
   var apagados = 0, erro = "";
@@ -5923,8 +6066,21 @@ async function importarVendasDaPlanilha(){
 
     if (r.error){
       if (prog) prog.textContent = "";
-      alert("Não foi possível importar:\n\n" + r.error.message +
-        "\n\nA importação anterior está intacta.");
+      var msg = r.error.message || "";
+
+      /* A função substituir_historico_planilha nasce no SQL 29.
+         Se ela ainda não existe no banco, a importação não pode
+         rodar — e o recado tem de dizer isso, não um erro técnico. */
+      if (/PGRST202|Could not find the function|schema cache/i.test(msg)){
+        alert("Falta rodar o SQL 29 no Supabase.\n\n" +
+          "A função substituir_historico_planilha() ainda não existe no seu banco, " +
+          "e é ela que apaga a importação anterior e grava a nova sem duplicar.\n\n" +
+          "Nada foi apagado. Rode o arquivo 29_substituir-planilha.sql no SQL Editor " +
+          "e importe de novo.");
+      } else {
+        alert("Não foi possível importar:\n\n" + msg +
+          "\n\nA importação anterior está intacta.");
+      }
       btn.disabled = false;
       btn.textContent = "Substituir pela planilha nova";
       return;
@@ -5972,6 +6128,15 @@ async function importarVendasDaPlanilha(){
     alert(fim);
     flash("Planilha substituída: " + n0(res.anteriores_apagadas || 0) + " dia(s) apagado(s) · " +
       n0(res.gravadas || 0) + " gravado(s)");
+
+    // resumo mês a mês do que ficou gravado
+    resumoPosImportacao({
+      texto: n0(res.gravadas || 0) + " dia(s) gravado(s) · " +
+             n0(res.anteriores_apagadas || 0) + " apagado(s) da importação anterior"
+    });
+    var alvoResumo = document.getElementById("resumoImportacao");
+    if (alvoResumo) alvoResumo.scrollIntoView({ behavior:"smooth", block:"start" });
+
     desenharPreviaPlanilha();
 
   } catch(e){
