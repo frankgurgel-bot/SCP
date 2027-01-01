@@ -228,9 +228,13 @@ tbody tr:hover{background:#f8fafc}
         </div>
         <div class="campo">
           <label for="senhaLogin">Senha</label>
-          <input id="senhaLogin" type="password" placeholder="Sua senha" autocomplete="current-password" required>
+          <div style="position:relative">
+            <input id="senhaLogin" type="password" placeholder="Sua senha" autocomplete="current-password" required style="padding-right:58px;width:100%">
+            <button type="button" id="btnVerSenha" class="btn sec mini" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);height:26px;min-width:46px;padding:0 8px;font-size:11.5px">Ver</button>
+          </div>
         </div>
         <p id="erroLogin" class="erro" hidden></p>
+        <p id="travaLogin" class="erro" hidden></p>
         <button type="submit" class="btn" id="btnEntrar">Entrar</button>
         <p class="dica-login">Não tem acesso? Peça ao administrador do sistema para criar seu usuário.</p>
       </form>
@@ -242,7 +246,7 @@ tbody tr:hover{background:#f8fafc}
 
     <button class="btn sec" id="btnInstalarLogin" style="width:100%;margin-top:2px">Instalar App</button>
     <p class="dica-login" id="dicaInstalarLogin" hidden style="text-align:center;margin-top:8px"></p>
-    <p class="rodape-versao"><span id="versaoLogin">V 0.0.22</span> · <span id="quemEntrou"></span></p>
+    <p class="rodape-versao"><span id="versaoLogin">V 0.0.23</span> · <span id="quemEntrou"></span></p>
   </div>
 </div>
 
@@ -259,7 +263,7 @@ tbody tr:hover{background:#f8fafc}
     </div>
     <nav id="menu"></nav>
     <div class="pe-lateral">
-      <div class="selo-versao" id="versaoSelo">V 0.0.22</div>
+      <div class="selo-versao" id="versaoSelo">V 0.0.23</div>
       <div class="usuario"><strong>Frank</strong><span>Administrador</span></div>
       <button class="btn" style="width:100%;height:34px;font-size:12.5px;margin-bottom:6px" id="btnInstalarLateral">Instalar App</button>
       <button class="btn sec" style="width:100%;height:34px;font-size:12.5px" id="btnSair">Sair</button>
@@ -275,7 +279,7 @@ tbody tr:hover{background:#f8fafc}
           </svg>
         </div>
         <div class="logo-txt"><strong style="font-size:13px">Auto Posto Icavel</strong>
-          <span id="versaoTopoMobile" style="font-size:10px;color:#94a3b8;font-weight:600">V 0.0.22</span>
+          <span id="versaoTopoMobile" style="font-size:10px;color:#94a3b8;font-weight:600">V 0.0.23</span>
         </div>
       </div>
       <div style="display:flex;gap:6px">
@@ -287,8 +291,8 @@ tbody tr:hover{background:#f8fafc}
 
     <main id="view"></main>
     <div class="rodape">
-      <span>Auto Posto Icavel · dados salvos neste navegador</span>
-      <span id="versaoRodape">V 0.0.22</span>
+      <span>Auto Posto Icavel · dados no servidor (Supabase)</span>
+      <span id="versaoRodape">V 0.0.23</span>
     </div>
   </div>
 
@@ -296,7 +300,7 @@ tbody tr:hover{background:#f8fafc}
 
 <!-- Versão sempre à vista: fica fixa no canto de TODA tela,
      inclusive no login e nas telas que rolam muito. -->
-<div id="etiquetaVersao" class="etiqueta-versao" title="Versão do sistema">V 0.0.22</div>
+<div id="etiquetaVersao" class="etiqueta-versao" title="Versão do sistema">V 0.0.23</div>
 
 <div class="flash" id="flash"></div>
 
@@ -347,17 +351,143 @@ function iniciarCliente(){
   });
 }
 
+/* ============================================================
+   TRAVA DE TENTATIVAS NO LOGIN  (camada 2 de segurança)
+
+   Regra: 5 erros -> espera 1 min · 10 erros -> 5 min · 20 -> 30 min
+   30 -> 1 dia, e cada novo erro rearma mais 1 dia. Só um login
+   correto zera o contador.
+
+   Limite honesto desta camada: ela protege contra alguém tentando
+   senhas no navegador. Quem limpar os dados do site reinicia o
+   contador — do lado do aparelho não existe jeito de impedir isso.
+   Contra esse caso quem protege é o próprio Supabase Auth, que tem
+   limite de tentativas por e-mail/por IP no servidor.
+
+   O contador fica em localStorage porque é a única coisa que
+   sobrevive ao F5 — e ele NÃO guarda dado nenhum da empresa, só o
+   número de erros e a hora até quando está travado.
+   ============================================================ */
+var CHAVE_TRAVA = "scp_trava_login_v1";
+var NIVEIS_TRAVA = [
+  { erros: 5,  ms:      60 * 1000 },   // 1 minuto
+  { erros: 10, ms:  5 * 60 * 1000 },   // 5 minutos
+  { erros: 20, ms: 30 * 60 * 1000 },   // 30 minutos
+  { erros: 30, ms: 24 * 60 * 60 * 1000 } // 1 dia (só admin libera)
+];
+
+function lerTrava(){
+  try {
+    var t = JSON.parse(localStorage.getItem(CHAVE_TRAVA) || "{}");
+    return { erros: Number(t.erros) || 0, ate: Number(t.ate) || 0 };
+  } catch(e){ return { erros: 0, ate: 0 }; }
+}
+function gravarTrava(t){
+  try { localStorage.setItem(CHAVE_TRAVA, JSON.stringify(t)); } catch(e){}
+}
+function esperaRestante(){
+  var t = lerTrava();
+  return Math.max(0, t.ate - Date.now());
+}
+function textoEspera(ms){
+  var s = Math.ceil(ms / 1000);
+  if (s >= 3600) return Math.ceil(s / 3600) + " hora(s)";
+  if (s >= 60)   return Math.ceil(s / 60) + " minuto(s)";
+  return s + " segundo(s)";
+}
+/* quantos erros faltam para o próximo nível (para avisar antes) */
+function faltamParaProximaTrava(){
+  var e = lerTrava().erros;
+  for (var i = 0; i < NIVEIS_TRAVA.length; i++){
+    if (e < NIVEIS_TRAVA[i].erros) return NIVEIS_TRAVA[i].erros - e;
+  }
+  return null;
+}
+/* registra um erro de login e, se chegou num nível, arma a espera */
+function registrarErroLogin(){
+  var t = lerTrava();
+  t.erros = (t.erros || 0) + 1;
+  for (var i = 0; i < NIVEIS_TRAVA.length; i++){
+    if (t.erros >= NIVEIS_TRAVA[i].erros) t.ate = Date.now() + NIVEIS_TRAVA[i].ms;
+  }
+  gravarTrava(t);
+  return t;
+}
+function limparTrava(){ try { localStorage.removeItem(CHAVE_TRAVA); } catch(e){} }
+
+/* ---------- mensagens do login ---------- */
+var MSG_LOGIN_INVALIDO = "E-mail ou senha incorretos.";
+
+function mostrarTravaLogin(){
+  var el = document.getElementById("travaLogin");
+  var btn = document.getElementById("btnEntrar");
+  if (!el) return;
+  var restante = esperaRestante();
+  if (restante > 0){
+    el.textContent = "Muitas tentativas. Aguarde " + textoEspera(restante) + " para tentar de novo.";
+    el.hidden = false;
+    if (btn){ btn.disabled = true; btn.textContent = "Aguardar"; }
+    // libera sozinho quando o tempo termina
+    if (window.__SCP_TIMER_TRAVA) clearTimeout(window.__SCP_TIMER_TRAVA);
+    window.__SCP_TIMER_TRAVA = setTimeout(function(){
+      if (esperaRestante() > 0){ mostrarTravaLogin(); return; }
+      esconderTravaLogin();
+    }, Math.min(restante + 300, 60000));
+  } else if (lerTrava().erros > 0){
+    var e = lerTrava().erros;
+    if (e >= NIVEIS_TRAVA[NIVEIS_TRAVA.length - 1].erros){
+      el.textContent = "Acesso bloqueado por excesso de tentativas. Peça ao administrador para liberar.";
+      el.hidden = false;
+      if (btn){ btn.disabled = true; btn.textContent = "Bloqueado"; }
+    } else {
+      el.hidden = true;
+      if (btn){ btn.disabled = false; btn.textContent = "Entrar"; }
+    }
+  } else {
+    el.hidden = true;
+    if (btn){ btn.disabled = false; btn.textContent = "Entrar"; }
+  }
+}
+function esconderTravaLogin(){
+  var el = document.getElementById("travaLogin");
+  if (el){ el.hidden = true; el.textContent = ""; }
+  var btn = document.getElementById("btnEntrar");
+  if (btn){ btn.disabled = false; btn.textContent = "Entrar"; }
+}
+
+/* ============================================================
+   LIMPEZA DO APARELHO
+
+   O SCP não guarda dado nenhum no aparelho: a sessão vive só na
+   memória da aba (persistSession: false) e os dados vêm sempre do
+   Supabase. Esta função existe para varrer e apagar qualquer sobra
+   que uma versão antiga do app possa ter deixado no navegador.
+   ============================================================ */
+var CHAVES_DADOS_ANTIGAS = [
+  "apicavel_db_v1",        // versão local antiga (localStorage)
+  "apicavel_auth_v1",
+  "scp_sessao_v1",
+  "scp_sessao_aba"
+];
+function limparSobrasDoAparelho(){
+  try {
+    CHAVES_DADOS_ANTIGAS.forEach(function(k){
+      if (localStorage.getItem(k) !== null) localStorage.removeItem(k);
+      if (sessionStorage.getItem(k) !== null) sessionStorage.removeItem(k);
+    });
+  } catch(e){}
+}
 /* ---------- sessão e perfil ---------- */
 function sessaoAtual(){ return CLIENTE.auth.getSession(); }
 function entrar(email, senha){ return CLIENTE.auth.signInWithPassword({ email: email, password: senha }); }
-function sairNuvem(){ return CLIENTE.auth.signOut(); }
+function sairNuvem(){ return CLIENTE.auth.signOut({ scope: 'local' }); }   // só esta aba
 
 async function carregarPerfil(){
   var r = await CLIENTE.from("perfis")
     .select("nome,email,papel,ativo,precisa_trocar_senha,lancar_vendas,lancar_compras,ver_relatorios,gerenciar_cadastros,excluir_lancamentos,gerenciar_usuarios,conferir_nf,medir_estoque")
     .single();
-  if (r.error) throw new Error("Seu usuário não tem perfil no sistema. Peça ao administrador para liberar o acesso.");
-  if (r.data.ativo === false) throw new Error("Seu acesso está desativado. Fale com o administrador.");
+  if (r.error) throw new Error(MSG_LOGIN_INVALIDO);
+  if (r.data.ativo === false) throw new Error(MSG_LOGIN_INVALIDO);
   var u = await CLIENTE.auth.getUser();
   USUARIO = {
     id: u.data.user.id,
@@ -988,7 +1118,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.0.22";
+var VERSAO = "V 0.0.23";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -2425,7 +2555,7 @@ async function lerUmaNF(arq){
     }
     return { texto: texto, paginas: pdf.numPages };
   } catch(e){
-    console.warn("Leitura do PDF falhou em " + arq.name + ":", e.message);
+    console.warn("Leitura do PDF falhou:", e.message);   // sem o nome do arquivo
     return null;
   }
 }
@@ -6797,6 +6927,10 @@ function cadUsuarios(){
     ev.preventDefault();
     var f = ev.target;
     var btn = f.querySelector('button[type=submit]');
+    if (f.senha.value.length < 8){
+      alert("A senha inicial precisa ter pelo menos 8 caracteres.");
+      return;
+    }
     btn.disabled = true; btn.textContent = "Criando…";
     var r = await chamarFuncaoUsuarios({
       acao: "criar",
@@ -7014,17 +7148,20 @@ function cadBackup(){
   if (bts) bts.onclick = function(){
     var atual = prompt("Digite a sua senha atual:");
     if (!atual) return;
-    var nova = prompt("Digite a nova senha (mínimo 6 caracteres):");
-    if (!nova || nova.length < 6){ alert("A senha precisa ter pelo menos 6 caracteres."); return; }
+    var nova = prompt("Digite a nova senha (mínimo 8 caracteres):");
+    if (!nova || nova.length < 8){ alert("A senha precisa ter pelo menos 8 caracteres."); return; }
     var conf = prompt("Repita a nova senha:");
     if (conf !== nova){ alert("As senhas não conferem. Nada foi alterado."); return; }
+    if (nova === atual){ alert("A nova senha precisa ser diferente da atual."); return; }
 
     bts.disabled = true; bts.textContent = "Alterando…";
     (async function(){
-      // confere a senha atual antes de trocar
-      var re = await CLIENTE.auth.signInWithPassword({
-        email: USUARIO.email, password: atual
+      // confere a senha atual antes de trocar (num cliente separado, para
+      // não derrubar a sessão desta aba)
+      var conferidor = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
       });
+      var re = await conferidor.auth.signInWithPassword({ email: USUARIO.email, password: atual });
       if (re.error){
         alert("Senha atual incorreta. Nada foi alterado.");
         bts.disabled = false; bts.textContent = "Trocar minha senha";
@@ -7033,7 +7170,12 @@ function cadBackup(){
       var r = await trocarMinhaSenha(nova);
       bts.disabled = false; bts.textContent = "Trocar minha senha";
       if (!r.ok){ alert("Não foi possível alterar:\n\n" + r.erro); return; }
-      alert("Senha alterada. Use a nova senha no próximo acesso.");
+      // a troca derruba as outras sessões abertas em outros aparelhos
+      try {
+        await conferidor.auth.signOut({ scope: 'others' });
+      } catch(e){}
+      try { await conferidor.auth.signOut({ scope: 'local' }); } catch(e){}
+      alert("Senha alterada. Os outros aparelhos onde você estava conectado foram desconectados.");
     })();
   };
 
@@ -7200,6 +7342,7 @@ function mostrarApp(){
 
 async function iniciar(){
   document.getElementById("versaoLogin").textContent = VERSAO;
+  limparSobrasDoAparelho();   // nada de dado velho no navegador
 
   if (!nuvemOK()){
     document.getElementById("erroLogin").textContent =
@@ -7214,26 +7357,56 @@ async function iniciar(){
     var erro = document.getElementById("erroLogin");
     var btn = document.getElementById("btnEntrar");
     erro.hidden = true;
+
+    // 1) está travado por excesso de erros?
+    var restante = esperaRestante();
+    if (restante > 0){ mostrarTravaLogin(); return; }
+
     btn.disabled = true;
     btn.textContent = "Entrando…";
     try {
       var r = await entrar(document.getElementById("emailLogin").value.trim(), document.getElementById("senhaLogin").value);
       if (r.error){
-        erro.textContent = "E-mail ou senha incorretos.";
+        // 2) erro ÚNICO: a mesma frase para e-mail que não existe,
+        //    senha errada, usuário sem perfil. Nunca dizer qual foi.
+        registrarErroLogin();
+        var falta = faltamParaProximaTrava();
+        erro.textContent = MSG_LOGIN_INVALIDO;
         erro.hidden = false;
+        if (falta !== null && falta <= 2){
+          erro.textContent = MSG_LOGIN_INVALIDO + " (mais " + falta + " tentativa(s) e o acesso é bloqueado por um tempo.)";
+        }
+        document.getElementById("senhaLogin").value = "";
+        mostrarTravaLogin();
         btn.disabled = false; btn.textContent = "Entrar";
         return;
       }
+      // entrou: zera a trava
+      limparTrava();
+      esconderTravaLogin();
       await abrirSistema();
     } catch(e){
-      erro.textContent = e.message;
+      // falha de rede/servidor também não revela nada
+      erro.textContent = "Não foi possível entrar agora. Verifique a conexão e tente de novo.";
       erro.hidden = false;
       btn.disabled = false; btn.textContent = "Entrar";
     }
   };
 
+  // mostrar / esconder a senha digitada
+  var verSenha = document.getElementById("btnVerSenha");
+  if (verSenha) verSenha.onclick = function(){
+    var c = document.getElementById("senhaLogin");
+    var mostrando = c.type === "text";
+    c.type = mostrando ? "password" : "text";
+    verSenha.textContent = mostrando ? "Ver" : "Ocultar";
+  };
+
   document.getElementById("btnSair").onclick = sair;
   document.getElementById("btnSairMobile").onclick = sair;
+
+  // mostra na hora se este aparelho está travado por tentativas erradas
+  mostrarTravaLogin();
 
   var bi1 = document.getElementById("btnInstalarLateral");
   var bi2 = document.getElementById("btnInstalarMobile");
@@ -7318,7 +7491,9 @@ async function abrirSistema(){
   } catch(e){
     document.getElementById("formLogin").hidden = false;
     var erro = document.getElementById("erroLogin");
-    erro.textContent = e.message;
+    // qualquer falha na entrada usa a MESMA frase: não se revela se
+    // o e-mail existe, se falta perfil ou se o acesso está desativado
+    erro.textContent = MSG_LOGIN_INVALIDO;
     erro.hidden = false;
     await sairNuvem();
   } finally {
@@ -7366,8 +7541,13 @@ function mostrarTrocaObrigatoria(){
     if (f.nova.value !== f.conf.value){
       erro.textContent = "As duas senhas não conferem."; erro.hidden = false; return;
     }
-    if (f.nova.value === "postos27"){
+    // não deixa repetir a senha provisória que o administrador entregou
+    var PROVISORIAS = ["123456", "postos27"];
+    if (PROVISORIAS.indexOf(f.nova.value) !== -1){
       erro.textContent = "Escolha uma senha diferente da senha de primeiro acesso."; erro.hidden = false; return;
+    }
+    if (f.nova.value.length < 8){
+      erro.textContent = "A senha precisa ter pelo menos 8 caracteres."; erro.hidden = false; return;
     }
 
     btn.disabled = true; btn.textContent = "Salvando…";
@@ -7563,7 +7743,8 @@ function ligarDetectoresAtividade(){
 
 function sair(){
   desarmarBloqueio();
-  sairNuvem();
+  try { sairNuvem(); } catch(e){}
+  try { limparSobrasDoAparelho(); } catch(e){}
   USUARIO = null;
   DB = null;
   document.getElementById("telaApp").hidden = true;
