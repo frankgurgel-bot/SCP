@@ -242,7 +242,7 @@ tbody tr:hover{background:#f8fafc}
 
     <button class="btn sec" id="btnInstalarLogin" style="width:100%;margin-top:2px">Instalar App</button>
     <p class="dica-login" id="dicaInstalarLogin" hidden style="text-align:center;margin-top:8px"></p>
-    <p class="rodape-versao"><span id="versaoLogin">V 0.0.20</span> · <span id="quemEntrou"></span></p>
+    <p class="rodape-versao"><span id="versaoLogin">V 0.0.22</span> · <span id="quemEntrou"></span></p>
   </div>
 </div>
 
@@ -259,7 +259,7 @@ tbody tr:hover{background:#f8fafc}
     </div>
     <nav id="menu"></nav>
     <div class="pe-lateral">
-      <div class="selo-versao" id="versaoSelo">V 0.0.20</div>
+      <div class="selo-versao" id="versaoSelo">V 0.0.22</div>
       <div class="usuario"><strong>Frank</strong><span>Administrador</span></div>
       <button class="btn" style="width:100%;height:34px;font-size:12.5px;margin-bottom:6px" id="btnInstalarLateral">Instalar App</button>
       <button class="btn sec" style="width:100%;height:34px;font-size:12.5px" id="btnSair">Sair</button>
@@ -275,7 +275,7 @@ tbody tr:hover{background:#f8fafc}
           </svg>
         </div>
         <div class="logo-txt"><strong style="font-size:13px">Auto Posto Icavel</strong>
-          <span id="versaoTopoMobile" style="font-size:10px;color:#94a3b8;font-weight:600">V 0.0.20</span>
+          <span id="versaoTopoMobile" style="font-size:10px;color:#94a3b8;font-weight:600">V 0.0.22</span>
         </div>
       </div>
       <div style="display:flex;gap:6px">
@@ -288,7 +288,7 @@ tbody tr:hover{background:#f8fafc}
     <main id="view"></main>
     <div class="rodape">
       <span>Auto Posto Icavel · dados salvos neste navegador</span>
-      <span id="versaoRodape">V 0.0.20</span>
+      <span id="versaoRodape">V 0.0.22</span>
     </div>
   </div>
 
@@ -296,7 +296,7 @@ tbody tr:hover{background:#f8fafc}
 
 <!-- Versão sempre à vista: fica fixa no canto de TODA tela,
      inclusive no login e nas telas que rolam muito. -->
-<div id="etiquetaVersao" class="etiqueta-versao" title="Versão do sistema">V 0.0.20</div>
+<div id="etiquetaVersao" class="etiqueta-versao" title="Versão do sistema">V 0.0.22</div>
 
 <div class="flash" id="flash"></div>
 
@@ -988,7 +988,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.0.20";
+var VERSAO = "V 0.0.22";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -1646,61 +1646,125 @@ function telaPostos(host){
    TELA: PAINEL
    ============================================================ */
 function telaPainel(host){
+  /* ------------------------------------------------------------
+     DE ONDE VEM CADA NÚMERO DO PAINEL
+
+     O painel mostrava os litros da PLANILHA HISTÓRICA (3 anos de
+     dados importados da planilha) e chamava aquilo de "volume do
+     mês" e "vendas". Com as vendas e compras zeradas no sistema,
+     os números continuavam aparecendo — e parecia que a zeragem
+     não tinha funcionado.
+
+     Agora o painel é dividido em dois:
+       - LANÇADO NO SISTEMA: o que veio de venda e de compra.
+         Se você apagar tudo, isto fica zerado.
+       - HISTÓRICO DA PLANILHA: o que veio da planilha antiga.
+         Não é apagado pela zeragem, é só referência.
+     ------------------------------------------------------------ */
+
+  var totalVendasLancadas = DB.vendas.reduce(function(s,v){ return s + (Number(v.litros) || 0); }, 0);
+  var totalComprasLancadas = DB.compras.reduce(function(s,c){ return s + (Number(c.litros) || 0); }, 0);
+  var receitaTotal = DB.vendas.reduce(function(s,v){
+    return s + (Number(v.valor_total) || (Number(v.litros)||0) * (Number(v.preco_litro)||0));
+  }, 0);
+  var custoTotal = DB.compras.reduce(function(s,c){
+    return s + (Number(c.valor_total) || (Number(c.litros)||0) * (Number(c.preco_litro)||0));
+  }, 0);
+
+  // a última venda lançada manda no "mês do painel"; sem venda,
+  // usa o mês corrente
+  var datasVenda = DB.vendas.map(function(v){ return String(v.data).slice(0,7); }).sort();
+  var mesCorrente = hojeISO().slice(0,7);
+  var ultimo = datasVenda.length ? datasVenda[datasVenda.length - 1] : mesCorrente;
+
+  var vendasMes = DB.vendas.filter(function(v){ return String(v.data).slice(0,7) === ultimo; });
+  var receitaMes = vendasMes.reduce(function(s, v){
+    return s + (Number(v.valor_total) || (Number(v.litros)||0) * (Number(v.preco_litro)||0));
+  }, 0);
+  var comprasMes = DB.compras.filter(function(c){ return String(c.data).slice(0,7) === ultimo; });
+  var custoMes = comprasMes.reduce(function(s, c){
+    return s + (Number(c.valor_total) || (Number(c.litros)||0) * (Number(c.preco_litro)||0));
+  }, 0);
+
+  // histórico da planilha: separado, só como referência
   var mensal = agruparMensal(DB.historico);
   var chaves = Object.keys(mensal).sort();
-  var ultimo = chaves[chaves.length - 1];
-  var anterior = chaves[chaves.length - 2];
-  var at = ultimo ? mensal[ultimo] : { p1:0, p2:0, dias:{} };
-  var an = anterior ? mensal[anterior] : { p1:0, p2:0, dias:{} };
-  var totalAt = at.p1 + at.p2;
-  var totalAn = an.p1 + an.p2;
-  var variacao = totalAn > 0 ? (totalAt / totalAn - 1) * 100 : 0;
-
-  var soMes = {};
-  if (ultimo) soMes[ultimo] = at;
-  var dias = diasEfetivos(soMes);
-  var mediaDia = totalAt / dias;
-
-  var vendasMes = DB.vendas.filter(function(v){ return v.data.slice(0,7) === ultimo; });
-  var receitaMes = vendasMes.reduce(function(s, v){ return s + (v.valor_total || v.litros * v.preco_litro || 0); }, 0);
-  var comprasMes = DB.compras.filter(function(c){ return c.data.slice(0,7) === ultimo; });
-  var custoMes = comprasMes.reduce(function(s, c){ return s + (c.valor_total || c.litros * c.preco_litro || 0); }, 0);
+  var ultimoHist = chaves[chaves.length - 1];
+  var at = ultimoHist ? mensal[ultimoHist] : { p1:0, p2:0, dias:{} };
+  var totalHist = at.p1 + at.p2;
 
   var nomeMes = ultimo ? MESES_LONGOS[Number(ultimo.slice(5,7)) - 1] + " de " + ultimo.slice(0,4) : "—";
+  var nomeMesHist = ultimoHist ? MESES_LONGOS[Number(ultimoHist.slice(5,7)) - 1] + " de " + ultimoHist.slice(0,4) : "—";
 
   var html = '';
   html += '<div class="cabecalho"><div><h2 class="titulo">Painel gerencial</h2>' +
     '<p class="sub">Posição consolidada dos dois postos · ' + esc(nomeMes) + '</p></div></div>';
 
+  // ---------- bloco 1: o que está lançado no sistema ----------
+  html += '<div class="card" style="padding:6px 10px 2px;margin-bottom:0;border:0;background:transparent">' +
+    '<h3 style="font-size:12px;color:#475569;text-transform:uppercase;letter-spacing:.05em;margin:8px 4px">' +
+    'Lançado no sistema</h3></div>';
+
   html += '<div class="kpis">';
-  html += '<div class="card kpi"><div class="kpi-top"><span class="kpi-label">Volume do mês</span>' +
-    ICONES.estoque + '</div><div class="kpi-valor">' + lit(totalAt) + '</div>' +
-    '<div class="kpi-nota ' + (variacao >= 0 ? "pos" : "neg") + '">' +
-    (variacao >= 0 ? "▲ " : "▼ ") + pct(Math.abs(variacao)) + ' vs mês anterior</div></div>';
 
-  html += '<div class="card kpi"><div class="kpi-top"><span class="kpi-label">Média por dia</span>' +
-    ICONES.relatorios + '</div><div class="kpi-valor">' + lit(mediaDia) + '</div>' +
-    '<div class="kpi-nota">Base: ' + n0(dias) + ' dias no mês</div></div>';
+  html += '<div class="card kpi"><div class="kpi-top"><span class="kpi-label">Vendas lançadas (total)</span>' +
+    ICONES.vendas + '</div><div class="kpi-valor">' + lit(totalVendasLancadas) + '</div>' +
+    '<div class="kpi-nota">' + n0(DB.vendas.length) + ' lançamento(s) no sistema</div></div>';
 
-  html += '<div class="card kpi"><div class="kpi-top"><span class="kpi-label">Receita lançada</span>' +
-    ICONES.vendas + '</div><div class="kpi-valor">' + brl(receitaMes) + '</div>' +
-    '<div class="kpi-nota">' + n0(vendasMes.length) + ' lançamentos no mês</div></div>';
+  html += '<div class="card kpi"><div class="kpi-top"><span class="kpi-label">Receita de vendas</span>' +
+    ICONES.relatorios + '</div><div class="kpi-valor">' + brl(receitaTotal) + '</div>' +
+    '<div class="kpi-nota">' + esc(nomeMes) + ': ' + brl(receitaMes) + ' em ' +
+      n0(vendasMes.length) + ' lançamento(s)</div></div>';
 
-  html += '<div class="card kpi"><div class="kpi-top"><span class="kpi-label">Posto 1 · Posto 2</span>' +
-    ICONES.compras + '</div><div class="kpi-valor">' + lit(at.p1) + '</div>' +
-    '<div class="kpi-nota">Posto 2: ' + lit(at.p2) + '</div></div>';
+  html += '<div class="card kpi"><div class="kpi-top"><span class="kpi-label">Compras lançadas (total)</span>' +
+    ICONES.compras + '</div><div class="kpi-valor">' + lit(totalComprasLancadas) + '</div>' +
+    '<div class="kpi-nota">' + n0(DB.compras.length) + ' lançamento(s) no sistema</div></div>';
+
+  html += '<div class="card kpi"><div class="kpi-top"><span class="kpi-label">Custo de compras</span>' +
+    ICONES.estoque + '</div><div class="kpi-valor">' + brl(custoTotal) + '</div>' +
+    '<div class="kpi-nota">' + esc(nomeMes) + ': ' + brl(custoMes) + '</div></div>';
+
   html += '</div>';
 
-  html += '<div class="card grafico-card" style="margin-bottom:14px"><h3>Vendas mês a mês</h3>' +
-    '<p class="sub">Litros vendidos nos últimos 24 meses</p><div id="g-volume"></div></div>';
+  // aviso honesto quando não há nada lançado
+  if (!DB.vendas.length && !DB.compras.length){
+    html += '<div class="aviso-lista" style="background:#f8fafc;border-color:#e2e8f0;color:#475569">' +
+      'Nenhuma venda e nenhuma compra lançadas no sistema. ' +
+      'Os números do bloco abaixo são do <strong>histórico da planilha</strong> antiga, ' +
+      'que não é apagado pela zeragem — serve só de referência.</div>';
+  }
+
+  // ---------- bloco 2: histórico da planilha ----------
+  html += '<div class="card" style="padding:6px 10px 2px;margin-bottom:0;border:0;background:transparent">' +
+    '<h3 style="font-size:12px;color:#475569;text-transform:uppercase;letter-spacing:.05em;margin:8px 4px">' +
+    'Histórico da planilha (referência, não é lançamento do sistema)</h3></div>';
+
+  html += '<div class="kpis">';
+  html += '<div class="card kpi"><div class="kpi-top"><span class="kpi-label">Volume da planilha · ' +
+    esc(nomeMesHist) + '</span>' + ICONES.estoque + '</div>' +
+    '<div class="kpi-valor">' + lit(totalHist) + '</div>' +
+    '<div class="kpi-nota">Posto 1: ' + lit(at.p1) + ' · Posto 2: ' + lit(at.p2) + '</div></div>';
+
+  html += '<div class="card kpi"><div class="kpi-top"><span class="kpi-label">Dias de histórico</span>' +
+    ICONES.relatorios + '</div><div class="kpi-valor">' + n0(DB.historico.length) + '</div>' +
+    '<div class="kpi-nota">' + (chaves.length ? esc(chaves[0].slice(0,7)) + ' a ' + esc(ultimoHist) : '—') +
+    '</div></div>';
+  html += '</div>';
+
+  html += '<div class="card grafico-card" style="margin-bottom:14px"><h3>Volume mês a mês · planilha</h3>' +
+    '<p class="sub">Litros da planilha histórica nos últimos 24 meses. ' +
+    'É referência: não muda quando você apaga venda ou compra.</p><div id="g-volume"></div></div>';
 
   html += '<div class="grade g2">' +
-    '<div class="card grafico-card"><h3>Posto 1 × Posto 2</h3><p class="sub">Litros por mês, últimos 12 meses</p><div id="g-postos"></div></div>' +
-    '<div class="card grafico-card"><h3>Participação por posto</h3><p class="sub">Volume dos últimos 12 meses</p><div id="g-pizza"></div></div>' +
+    '<div class="card grafico-card"><h3>Posto 1 × Posto 2 · planilha</h3>' +
+    '<p class="sub">Litros por mês da planilha, últimos 12 meses</p><div id="g-postos"></div></div>' +
+    '<div class="card grafico-card"><h3>Participação por posto · planilha</h3>' +
+    '<p class="sub">Volume da planilha nos últimos 12 meses</p><div id="g-pizza"></div></div>' +
     '</div>';
 
   html += '<div class="grade g2">' +
-    '<div class="card grafico-card"><h3>Média por dia da semana</h3><p class="sub">Litros por dia · base diária de 2026</p><div id="g-semana"></div></div>' +
+    '<div class="card grafico-card"><h3>Média por dia da semana · planilha</h3>' +
+    '<p class="sub">Litros por dia da planilha, base diária de 2026</p><div id="g-semana"></div></div>' +
     '<div class="card grafico-card"><h3>Vendas por combustível</h3><p class="sub">' +
       (DB.vendas.length ? "Litros lançados por produto" : "Aparece quando as vendas forem lançadas") +
       '</p><div id="g-comb"></div></div>' +
@@ -4797,6 +4861,825 @@ function baixar(nome, conteudo, tipo){
 }
 
 /* ============================================================
+   LEITOR DE PLANILHA .XLSX EM JAVASCRIPT PURO
+   Sem biblioteca, sem CDN, sem internet.
+
+   Um .xlsx é um zip com XML dentro. Então aqui tem:
+     1) um leitor de zip (acha o índice no fim do arquivo);
+     2) um descompactador DEFLATE (inflate) escrito à mão,
+        porque o navegador nem sempre oferece DecompressionStream;
+     3) um leitor de XML mínimo para pegar as células.
+   ============================================================ */
+
+/* ---------------- 1. INFLATE (DEFLATE sem cabeçalho) ---------------- */
+var TAM_BASE = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258];
+var TAM_EXTRA = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];
+var DIS_BASE = [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577];
+var DIS_EXTRA = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];
+var ORDEM_COD = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15];
+
+function montarTabela(tamanhos){
+  var maxLen = 0, i;
+  for (i = 0; i < tamanhos.length; i++) if (tamanhos[i] > maxLen) maxLen = tamanhos[i];
+  if (!maxLen) return { mapa:{}, maxLen:0 };
+  var cont = new Array(maxLen + 1);
+  for (i = 0; i <= maxLen; i++) cont[i] = 0;
+  for (i = 0; i < tamanhos.length; i++) if (tamanhos[i]) cont[tamanhos[i]]++;
+
+  var prox = new Array(maxLen + 1);
+  var codigo = 0;
+  cont[0] = 0;
+  for (var b = 1; b <= maxLen; b++){
+    codigo = (codigo + cont[b - 1]) << 1;
+    prox[b] = codigo;
+  }
+  var mapa = {};
+  for (i = 0; i < tamanhos.length; i++){
+    var len = tamanhos[i];
+    if (len) mapa[len + ":" + (prox[len]++)] = i;
+  }
+  return { mapa:mapa, maxLen:maxLen };
+}
+
+function inflar(dados){
+  var pos = 0, bits = 0, buf = 0;
+
+  function bit(){
+    if (bits === 0){ buf = dados[pos++]; bits = 8; }
+    var b = buf & 1; buf >>= 1; bits--;
+    return b;
+  }
+  function bitsN(n){
+    var v = 0;
+    for (var i = 0; i < n; i++) v |= bit() << i;
+    return v;
+  }
+  function decodifica(tab){
+    var cod = 0;
+    for (var len = 1; len <= tab.maxLen; len++){
+      cod = (cod << 1) | bit();
+      var s = tab.mapa[len + ":" + cod];
+      if (s !== undefined) return s;
+    }
+    throw new Error("Planilha corrompida (código inválido).");
+  }
+
+  var saida = [];
+  var TAM_BLOCO = 1 << 20;
+  var bloco = new Uint8Array(TAM_BLOCO);
+  var nb = 0;
+  function poe(v){
+    bloco[nb++] = v;
+    if (nb === TAM_BLOCO){ saida.push(bloco); bloco = new Uint8Array(TAM_BLOCO); nb = 0; }
+  }
+
+  var fixaLit = null, fixaDis = null;
+  var terminou = false;
+
+  while (!terminou){
+    var ultimo = bit();
+    var tipo = bitsN(2);
+
+    if (tipo === 0){
+      // bloco guardado: alinha no byte e copia
+      bits = 0;
+      var len = dados[pos] | (dados[pos + 1] << 8); pos += 4;
+      for (var k = 0; k < len; k++) poe(dados[pos++]);
+
+    } else {
+      var tabLit, tabDis;
+      if (tipo === 1){
+        if (!fixaLit){
+          var tl = new Array(288), i;
+          for (i = 0; i < 144; i++) tl[i] = 8;
+          for (i = 144; i < 256; i++) tl[i] = 9;
+          for (i = 256; i < 280; i++) tl[i] = 7;
+          for (i = 280; i < 288; i++) tl[i] = 8;
+          fixaLit = montarTabela(tl);
+          var td = new Array(30);
+          for (i = 0; i < 30; i++) td[i] = 5;
+          fixaDis = montarTabela(td);
+        }
+        tabLit = fixaLit; tabDis = fixaDis;
+
+      } else if (tipo === 2){
+        var hlit = bitsN(5) + 257;
+        var hdis = bitsN(5) + 1;
+        var hclen = bitsN(4) + 4;
+        var tamCod = new Array(19);
+        for (var z = 0; z < 19; z++) tamCod[z] = 0;
+        for (z = 0; z < hclen; z++) tamCod[ORDEM_COD[z]] = bitsN(3);
+        var tabCod = montarTabela(tamCod);
+
+        var tamTodos = [];
+        while (tamTodos.length < hlit + hdis){
+          var s = decodifica(tabCod);
+          if (s < 16) tamTodos.push(s);
+          else if (s === 16){
+            var rep = 3 + bitsN(2), ant = tamTodos[tamTodos.length - 1];
+            for (var r = 0; r < rep; r++) tamTodos.push(ant);
+          } else if (s === 17){
+            var r2 = 3 + bitsN(3);
+            for (r = 0; r < r2; r++) tamTodos.push(0);
+          } else {
+            var r3 = 11 + bitsN(7);
+            for (r = 0; r < r3; r++) tamTodos.push(0);
+          }
+        }
+        tabLit = montarTabela(tamTodos.slice(0, hlit));
+        tabDis = montarTabela(tamTodos.slice(hlit, hlit + hdis));
+
+      } else {
+        throw new Error("Planilha corrompida (tipo de bloco inválido).");
+      }
+
+      // descomprime o bloco
+      while (true){
+        var sim = decodifica(tabLit);
+        if (sim < 256){ poe(sim); }
+        else if (sim === 256){ break; }
+        else {
+          var idx = sim - 257;
+          var comp = TAM_BASE[idx] + bitsN(TAM_EXTRA[idx]);
+          var ds = decodifica(tabDis);
+          var dist = DIS_BASE[ds] + bitsN(DIS_EXTRA[ds]);
+
+          // copia do histórico: pode atravessar o limite do bloco
+          var totalAgora = saida.length * TAM_BLOCO + nb;
+          var ini = totalAgora - dist;
+          for (var c = 0; c < comp; c++){
+            var posHist = ini + c;
+            var bl = Math.floor(posHist / TAM_BLOCO);
+            var off = posHist % TAM_BLOCO;
+            var val = (bl < saida.length) ? saida[bl][off] : bloco[off];
+            poe(val);
+          }
+        }
+      }
+    }
+    if (ultimo) terminou = true;
+  }
+
+  // junta os pedaços
+  var total = saida.length * TAM_BLOCO + nb;
+  var res = new Uint8Array(total);
+  for (var q = 0; q < saida.length; q++) res.set(saida[q], q * TAM_BLOCO);
+  res.set(bloco.subarray(0, nb), saida.length * TAM_BLOCO);
+  return res;
+}
+
+/* ---------------- 2. LEITOR DE ZIP ---------------- */
+function lerZip(buffer){
+  var d = new Uint8Array(buffer);
+  var dv = new DataView(buffer);
+
+  // acha o fim do índice (End of Central Directory) de trás para frente
+  var eocd = -1;
+  for (var i = d.length - 22; i >= 0 && i >= d.length - 66000; i--){
+    if (dv.getUint32(i, true) === 0x06054b50){ eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error("O arquivo não é uma planilha .xlsx (zip inválido).");
+
+  var qtd = dv.getUint16(eocd + 10, true);
+  var offCentral = dv.getUint32(eocd + 16, true);
+
+  var entradas = {};
+  var p = offCentral;
+  for (var n = 0; n < qtd; n++){
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    var metodo = dv.getUint16(p + 10, true);
+    var compTam = dv.getUint32(p + 20, true);
+    var nomeLen = dv.getUint16(p + 28, true);
+    var extraLen = dv.getUint16(p + 30, true);
+    var comLen = dv.getUint16(p + 32, true);
+    var offLocal = dv.getUint32(p + 42, true);
+    var nome = "";
+    for (var k = 0; k < nomeLen; k++) nome += String.fromCharCode(d[p + 46 + k]);
+    entradas[nome] = { metodo: metodo, compTam: compTam, offLocal: offLocal };
+    p += 46 + nomeLen + extraLen + comLen;
+  }
+
+  function pegar(nome){
+    var e = entradas[nome];
+    if (!e) return null;
+    var lp = e.offLocal;
+    var nomeLen2 = dv.getUint16(lp + 26, true);
+    var extraLen2 = dv.getUint16(lp + 28, true);
+    var ini = lp + 30 + nomeLen2 + extraLen2;
+    var comp = d.subarray(ini, ini + e.compTam);
+    if (e.metodo === 0) return comp;
+    return inflar(comp);
+  }
+
+  return { nomes: Object.keys(entradas), pegar: pegar };
+}
+
+/* ---------------- 3. XML ---------------- */
+function decodificaXml(bytes){
+  var s = "", i = 0;
+  // UTF-8 manual (TextDecoder pode faltar em navegador antigo)
+  if (typeof TextDecoder !== "undefined"){
+    return new TextDecoder("utf-8").decode(bytes);
+  }
+  while (i < bytes.length){
+    var c = bytes[i++];
+    if (c < 0x80) s += String.fromCharCode(c);
+    else if (c < 0xE0) s += String.fromCharCode(((c & 0x1F) << 6) | (bytes[i++] & 0x3F));
+    else if (c < 0xF0) s += String.fromCharCode(((c & 0x0F) << 12) | ((bytes[i++] & 0x3F) << 6) | (bytes[i++] & 0x3F));
+    else { i += 3; s += "?"; }
+  }
+  return s;
+}
+
+function desescapa(s){
+  return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
+          .replace(/&apos;/g, "'").replace(/&#(\d+);/g, function(_, n){ return String.fromCharCode(Number(n)); })
+          .replace(/&amp;/g, "&");
+}
+
+
+/* ---------------- 4. LEITURA DAS ABAS ---------------- */
+/* Devolve mapa { nomeAba: { linhas: [ [valor, ...], ... ] } }
+   onde valor é número (float) ou texto. */
+function lerXLSX(buffer, filtroAba){
+  var zip = lerZip(buffer);
+
+  // sharedStrings: onde ficam os textos
+  var shared = [];
+  var arqShared = zip.pegar("xl/sharedStrings.xml");
+  if (arqShared){
+    var xs = decodificaXml(arqShared);
+    var re = /<si>([\s\S]*?)<\/si>/g, m;
+    while ((m = re.exec(xs))){
+      var pedaco = m[1];
+      var txt = "", reT = /<t[^>]*>([\s\S]*?)<\/t>/g, mt;
+      while ((mt = reT.exec(pedaco))) txt += mt[1];
+      shared.push(desescapa(txt));
+    }
+  }
+
+  // nomes das abas e o arquivo de cada uma
+  var xw = decodificaXml(zip.pegar("xl/workbook.xml"));
+  var xr = decodificaXml(zip.pegar("xl/_rels/workbook.xml.rels"));
+
+  var relAlvo = {};
+  var reRel = /<Relationship\s[^>]*>/g, mr;
+  while ((mr = reRel.exec(xr))){
+    var tag = mr[0];
+    var id = (tag.match(/Id="([^"]+)"/) || [])[1];
+    var alvo = (tag.match(/Target="([^"]+)"/) || [])[1];
+    if (id && alvo) relAlvo[id] = alvo.replace(/^\/?xl\//, "");
+  }
+
+  var abas = [];
+  var reSheet = /<sheet\s[^>]*>/g, ms;
+  while ((ms = reSheet.exec(xw))){
+    var t = ms[0];
+    var nome = (t.match(/name="([^"]+)"/) || [])[1];
+    var rid = (t.match(/r:id="([^"]+)"/) || [])[1];
+    if (nome && rid && relAlvo[rid]) abas.push({ nome: desescapa(nome), caminho: "xl/" + relAlvo[rid] });
+  }
+
+  var saida = {};
+
+  abas.forEach(function(aba){
+    if (filtroAba && !filtroAba(aba.nome)) return;
+    var bruto = zip.pegar(aba.caminho);
+    if (!bruto) return;
+    var xml = decodificaXml(bruto);
+
+    var linhas = [];
+    var reLinha = /<row\s[^>]*>([\s\S]*?)<\/row>/g, ml;
+    while ((ml = reLinha.exec(xml))){
+      var corpoLinha = ml[1];
+      var vistos = [];
+      var reCel = /<c\s([^>]*?)\/?>([\s\S]*?)<\/c>|<c\s([^>]*?)\/>/g, mc;
+      while ((mc = reCel.exec(corpoLinha))){
+        var attrs = mc[1] || mc[3] || "";
+        var dentro = mc[2] || "";
+        var ref = (attrs.match(/r="([A-Z]+)(\d+)"/) || []);
+        if (!ref.length) continue;
+        var col = letraParaNumero(ref[1]);
+        var tipoC = (attrs.match(/t="([^"]+)"/) || [])[1] || "";
+
+        var brutoV = (dentro.match(/<v>([\s\S]*?)<\/v>/) || [])[1];
+        var valor = null;
+
+        if (tipoC === "s"){
+          valor = brutoV !== undefined ? shared[Number(brutoV)] : null;
+        } else if (tipoC === "inlineStr"){
+          var ti = (dentro.match(/<t[^>]*>([\s\S]*?)<\/t>/) || [])[1];
+          valor = ti !== undefined ? desescapa(ti) : null;
+        } else if (tipoC === "str"){
+          valor = brutoV !== undefined ? desescapa(brutoV) : null;
+        } else if (tipoC === "e"){
+          valor = null;                       // #REF! e outros erros
+        } else if (brutoV !== undefined && brutoV !== ""){
+          var num = Number(brutoV);
+          valor = isFinite(num) ? num : desescapa(brutoV);
+        }
+        vistos[col] = valor;
+      }
+      // normaliza buracos
+      var linha = [];
+      for (var i = 0; i < vistos.length; i++) linha.push(vistos[i] === undefined ? null : vistos[i]);
+      linhas.push(linha);
+    }
+    saida[aba.nome] = { linhas: linhas };
+  });
+
+  return { abas: saida, nomes: abas.map(function(a){ return a.nome; }) };
+}
+
+function letraParaNumero(letras){
+  var n = 0;
+  for (var i = 0; i < letras.length; i++){
+    n = n * 26 + (letras.charCodeAt(i) - 64);
+  }
+  return n - 1;   // A = 0
+}
+
+/* ---------------- 5. DATA DO EXCEL ---------------- */
+/* O Excel guarda data como número de dias desde 30/12/1899.
+   A planilha do posto tem essa data na coluna A (1, 2, 3… = dia
+   do mês) ou a data completa — as duas formas são tratadas. */
+function dataDoExcel(serial){
+  var base = new Date(Date.UTC(1899, 11, 30));
+  var ms = base.getTime() + Math.round(serial) * 86400000;
+  var d = new Date(ms);
+  return d.toISOString().slice(0, 10);
+}
+
+function serialEhData(serial){
+  // de 2020 em diante e antes de 2100: é data completa, não "dia do mês"
+  return serial > 43831 && serial < 73051;
+}
+
+/* ============================================================
+   VENDAS POR DIA A PARTIR DA PLANILHA DO POSTO
+   Cada aba MmmAA é um mês. A coluna A traz o dia (número do dia
+   ou a data completa), e as colunas PI e PII trazem os litros de
+   cada posto. O cabeçalho muda de posição entre os anos, então a
+   coluna é achada pelo texto "PI" / "PII" e não por posição fixa.
+   ============================================================ */
+function dataValida(ano, mes, dia){
+  var d = new Date(Date.UTC(ano, mes - 1, dia));
+  return d.getUTCFullYear() === ano && d.getUTCMonth() === mes - 1 && d.getUTCDate() === dia;
+}
+
+var MESES_3 = { jan:1, fev:2, mar:3, abr:4, mai:5, jun:6, jul:7, ago:8, set:9, out:10, nov:11, dez:12 };
+
+function numDeCelula(v){
+  if (typeof v === "number") return isFinite(v) ? v : null;
+  if (typeof v === "string"){
+    var s = v.trim().replace(/\s/g, "").replace(/\./g, "").replace(",", ".");
+    if (!s) return null;
+    var n = Number(s);
+    return isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+function vendasDaPlanilha(buffer){
+  var livro = lerXLSX(buffer);
+  var dias = [];
+  var resumo = [];
+
+  Object.keys(livro.abas).forEach(function(nomeAba){
+    var limpo = String(nomeAba).trim();
+    var m = limpo.match(/^([A-Za-z]{3})(\d{2})$/);
+    if (!m) return;
+    var mes = MESES_3[m[1].toLowerCase()];
+    if (!mes) return;
+    var ano = 2000 + Number(m[2]);
+    if (ano < 2018 || ano > 2100) return;
+
+    var linhas = livro.abas[nomeAba].linhas;
+
+    // 1) achar a linha do cabeçalho e as colunas de PI e PII
+    var linhaCab = -1, colPI = -1, colPII = -1;
+    for (var i = 0; i < Math.min(linhas.length, 8); i++){
+      var l = linhas[i] || [];
+      for (var c = 0; c < l.length; c++){
+        var t = typeof l[c] === "string" ? l[c].replace(/[^A-Za-z]/g, "").toUpperCase() : "";
+        if (t === "PII" || t === "POSTOII" || t === "PII2"){ colPII = c; if (linhaCab < 0) linhaCab = i; }
+        else if (t === "PI" || t === "POSTOI" || t === "PI1"){ colPI = c; if (linhaCab < 0) linhaCab = i; }
+      }
+      if (colPI >= 0 && colPII >= 0) break;
+    }
+    // planilha antiga: cabeçalho na linha 1 e dados já na 2
+    if (linhaCab < 0) return;
+    if (colPI < 0){ colPI = 2; }       // C
+    if (colPII < 0){ colPII = 5; }     // F
+
+    var doMes = 0, quantos = 0, somaP1 = 0, somaP2 = 0;
+
+    // 2) ler as linhas de dados
+    for (var r = linhaCab + 1; r < linhas.length; r++){
+      var linha = linhas[r] || [];
+      var primeira = linha[0];
+      var dia = null;
+
+      if (typeof primeira === "number"){
+        if (serialEhData(primeira)){
+          var iso = dataDoExcel(primeira);
+          var aa = Number(iso.slice(0, 4)), mm = Number(iso.slice(5, 7));
+          if (aa === ano && mm === mes) dia = Number(iso.slice(8, 10));
+        } else if (primeira >= 1 && primeira <= 31 && Math.floor(primeira) === primeira){
+          dia = primeira;
+        }
+      } else if (typeof primeira === "string"){
+        var ds = primeira.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+        if (ds){
+          var a2 = Number(ds[3]) < 100 ? 2000 + Number(ds[3]) : Number(ds[3]);
+          if (a2 === ano && Number(ds[2]) === mes) dia = Number(ds[1]);
+        }
+      }
+      if (dia === null) continue;
+
+      // pega os litros
+      var p1 = numDeCelula(linha[colPI]);
+      var p2 = numDeCelula(linha[colPII]);
+
+      /* ARMADILHA DA PLANILHA: nos últimos dias de alguns meses as
+         células foram preenchidas fora da coluna, e o valor do Posto 2
+         escorregou para a coluna de "Cresc.dia(%)" do Posto 1.
+         Exemplo real (Dez23, dia 31): C=907,66 · D=1789,05 ·
+         E e F vazias. O 1789,05 é o Posto 2, não uma variação percentual.
+         Variação percentual nunca passa de 10 em valor absoluto, então
+         número grande no meio do caminho é litro deslocado. */
+      if (p2 === null){
+        for (var cG = colPI + 1; cG < Math.max(colPII, colPI + 3) && cG < linha.length; cG++){
+          var vG = numDeCelula(linha[cG]);
+          if (vG !== null && Math.abs(vG) > 10){ p2 = vG; break; }
+        }
+      }
+      if (p1 === null){
+        for (var cP = colPI + 1; cP < Math.max(colPII, colPI + 3) && cP < linha.length; cP++){
+          var vP = numDeCelula(linha[cP]);
+          if (vP !== null && Math.abs(vP) > 10){ p1 = vP; break; }
+        }
+      }
+
+      if (p1 === null && p2 === null) continue;
+      if ((p1 || 0) < 0 || (p2 || 0) < 0) continue;
+
+      /* O dia tem de existir de verdade: a planilha tem linhas com
+         29, 30 e 31 em fevereiro e 31 em abril. Sem essa conferência
+         entram datas impossíveis. */
+      if (!dataValida(ano, mes, dia)) continue;
+
+      var isoData = ano + "-" + (mes < 10 ? "0" + mes : mes) + "-" + (dia < 10 ? "0" + dia : dia);
+      dias.push({ data: isoData, p1: p1 || 0, p2: p2 || 0 });
+      doMes += (p1 || 0) + (p2 || 0);
+      somaP1 += (p1 || 0); somaP2 += (p2 || 0);
+      quantos++;
+    }
+
+    /* O total declarado pela própria planilha serve de conferência:
+       se a soma dia a dia não bater com ele, a leitura errou. */
+    var totP1 = null, totP2 = null;
+    for (var rt = 0; rt < linhas.length; rt++){
+      var lt = linhas[rt] || [];
+      var c0 = lt[0];
+      if (typeof c0 === "string" && /^\s*total/i.test(c0) && c0.indexOf("/") > -1){
+        totP1 = numDeCelula(lt[colPI]);
+        totP2 = numDeCelula(lt[colPII]);
+      }
+    }
+
+    if (quantos) resumo.push({ mes: ano + "-" + (mes < 10 ? "0" + mes : mes), litros: doMes, dias: quantos,
+                               p1: somaP1, p2: somaP2, totP1: totP1, totP2: totP2 });
+  });
+
+  // ordena e elimina dia repetido (a planilha tem o "Padrão" e o
+  // mês pode aparecer duas vezes)
+  var porData = {};
+  dias.forEach(function(d){ porData[d.data] = d; });
+  var lista = Object.keys(porData).sort().map(function(k){ return porData[k]; });
+
+  return { dias: lista, resumo: resumo.sort(function(a, b){ return a.mes < b.mes ? -1 : 1; }) };
+}
+
+
+/* ============================================================
+   RECUPERAR VENDAS DA PLANILHA  (provisório)
+
+   Esta tela lê a planilha de litros que o dono já usa (uma aba por
+   mês, coluna PI e PII) e lança as vendas no sistema.
+
+   Por que existe: enquanto o sistema não tem todo o histórico
+   digitado, a planilha é a única fonte das vendas antigas. Esta
+   opção será retirada nas próximas versões, quando o sistema tiver
+   os dados próprios. Por isso ela avisa que é temporária.
+   ============================================================ */
+var IMP_PLAN = { dias: [], resumo: [], arquivo: null, existentes: {} };
+
+function cadImportarPlanilha(){
+  var c = document.getElementById("corpoCad");
+
+  if (!PODE("lancar_vendas")){
+    c.innerHTML = '<div class="card" style="padding:18px"><p class="sub" style="margin:0">' +
+      'Só quem lança vendas pode importar a planilha de vendas.</p></div>';
+    return;
+  }
+
+  c.innerHTML =
+    '<div class="card" style="padding:16px;margin-bottom:14px;border:1px solid #fde68a;background:#fffbeb">' +
+      '<h3 style="font-size:13.5px;margin-bottom:6px;color:#92400e">Recuperação temporária</h3>' +
+      '<p class="sub" style="margin:0;color:#92400e">Esta opção existe só para trazer as vendas que ' +
+      'ainda estão na planilha de litros. <strong>Será retirada nas próximas versões</strong>, ' +
+      'quando o sistema tiver o histórico próprio.</p>' +
+    '</div>' +
+
+    '<div class="card" style="padding:16px;margin-bottom:14px">' +
+      '<h3 style="font-size:13.5px;margin-bottom:4px">1. Escolher a planilha</h3>' +
+      '<p class="sub" style="margin-bottom:12px">Aceita o arquivo .xlsx da planilha de vendas ' +
+      '(uma aba por mês, com as colunas <strong>PI</strong> e <strong>PII</strong> de litros). ' +
+      'O arquivo é lido aqui no seu navegador — nada é enviado para fora.</p>' +
+      '<div class="campo" style="max-width:420px"><label>Arquivo .xlsx</label>' +
+        '<input type="file" id="arqPlanilha" accept=".xlsx"></div>' +
+      '<div id="resultadoPlanilha" style="margin-top:14px"></div>' +
+    '</div>';
+
+  var inp = document.getElementById("arqPlanilha");
+  inp.onchange = function(){
+    var arq = inp.files && inp.files[0];
+    if (!arq) return;
+    lerPlanilhaDeVendas(arq);
+  };
+}
+
+/* ---- confere o que já existe no sistema, para não duplicar ---- */
+function mapaDeVendasExistentes(){
+  var m = {};
+  DB.vendas.forEach(function(v){
+    var k = String(v.data).slice(0, 10) + "|" + String(v.posto || "").trim();
+    m[k] = (m[k] || 0) + (Number(v.litros) || 0);
+  });
+  return m;
+}
+
+/* ---- lê o arquivo e mostra a prévia ---- */
+async function lerPlanilhaDeVendas(arq){
+  var alvo = document.getElementById("resultadoPlanilha");
+  alvo.innerHTML = '<p class="sub" style="margin:0">Lendo a planilha…</p>';
+
+  try {
+    var buf = await arq.arrayBuffer();
+    var r = vendasDaPlanilha(buf);
+
+    if (!r || !r.dias.length){
+      alvo.innerHTML = '<div class="aviso-lista" style="background:#fef2f2;border-color:#fecaca;color:#991b1b">' +
+        'Não encontrei nenhum dia com litros nessa planilha. Confira se é o arquivo certo ' +
+        '(uma aba por mês, com as colunas PI e PII).</div>';
+      return;
+    }
+
+    IMP_PLAN.dias = r.dias;
+    IMP_PLAN.resumo = r.resumo;
+    IMP_PLAN.arquivo = arq.name;
+    IMP_PLAN.existentes = mapaDeVendasExistentes();
+
+    desenharPreviaPlanilha();
+  } catch(e){
+    alvo.innerHTML = '<div class="aviso-lista" style="background:#fef2f2;border-color:#fecaca;color:#991b1b">' +
+      'Não consegui ler o arquivo: ' + esc(e.message || e) +
+      '<br>Use o arquivo .xlsx original da planilha de vendas (não o .xls nem PDF).</div>';
+  }
+}
+
+/* ---- prévia: o que vai entrar, o que já existe, o que falta ---- */
+function desenharPreviaPlanilha(){
+  var alvo = document.getElementById("resultadoPlanilha");
+  var dias = IMP_PLAN.dias;
+
+  // só de set/2023 para cá: antes disso o sistema nem existia e
+  // o histórico oficial começa nessa data
+  var corte = "2023-09-01";
+  var uteis = dias.filter(function(d){ return d.data >= corte && (d.p1 + d.p2) > 0; });
+  var total = uteis.reduce(function(s, d){ return s + d.p1 + d.p2; }, 0);
+  var totalP1 = uteis.reduce(function(s, d){ return s + d.p1; }, 0);
+  var totalP2 = uteis.reduce(function(s, d){ return s + d.p2; }, 0);
+
+  // combustível padrão: usa o primeiro de venda se existir
+  var combos = DB.combustiveis || [];
+  var inicialComb = combos.length ? combos[0].id : "";
+
+  var jaTem = 0;
+  uteis.forEach(function(d){
+    if (IMP_PLAN.existentes[d.data + "|Posto 1"] || IMP_PLAN.existentes[d.data + "|Posto 2"]) jaTem++;
+  });
+
+  var html = '';
+
+  html += '<div class="kpis" style="margin-bottom:12px">' +
+    '<div class="card kpi"><span class="kpi-label">Dias na planilha</span>' +
+      '<div class="kpi-valor">' + n0(uteis.length) + '</div>' +
+      '<div class="kpi-nota">' + esc(uteis.length ? uteis[0].data : "—") + ' a ' +
+      esc(uteis.length ? uteis[uteis.length - 1].data : "—") + '</div></div>' +
+    '<div class="card kpi"><span class="kpi-label">Litros a importar</span>' +
+      '<div class="kpi-valor">' + lit(total) + '</div>' +
+      '<div class="kpi-nota">Posto 1: ' + lit(totalP1) + '</div></div>' +
+    '<div class="card kpi"><span class="kpi-label">Posto 2</span>' +
+      '<div class="kpi-valor">' + lit(totalP2) + '</div>' +
+      '<div class="kpi-nota">' + n0(jaTem) + ' dia(s) já têm lançamento</div></div>' +
+    '</div>';
+
+  if (!combos.length){
+    html += '<div class="aviso-lista" style="background:#fef2f2;border-color:#fecaca;color:#991b1b">' +
+      'Nenhum combustível cadastrado. Cadastre pelo menos um em Cadastros → Combustíveis ' +
+      'antes de importar: toda venda precisa de um combustível.</div>';
+    alvo.innerHTML = html;
+    return;
+  }
+
+  var precos = {};
+  combos.forEach(function(c){ precos[c.id] = precoVigenteTela(c.id); });
+
+  html += '<div class="card" style="padding:14px;margin-bottom:12px">' +
+    '<h3 style="font-size:13px;margin-bottom:4px">2. Dizer o combustível e o preço</h3>' +
+    '<p class="sub" style="margin-bottom:10px">A planilha só tem litros — não diz se foi gasolina, ' +
+    'etanol ou diesel, nem o preço. Escolha o combustível e o preço por litro que valem para ' +
+    'esses dias. O <strong>volume</strong> de cada dia vem da planilha; o valor em reais é ' +
+    'calculado com esse preço.</p>' +
+    '<div class="form-linha">' +
+      '<div class="campo"><label>Combustível</label><select id="plComb">' +
+        combos.map(function(c){
+          return '<option value="' + esc(c.id) + '">' + esc(c.nome) + '</option>';
+        }).join("") + '</select></div>' +
+      '<div class="campo"><label>Preço por litro (R$)</label>' +
+        '<input id="plPreco" inputmode="decimal" value="' +
+        (precos[inicialComb] ? String(precos[inicialComb]).replace(".", ",") : "") + '" placeholder="0,00"></div>' +
+      '<div class="campo"><label>Forma de pagamento</label><select id="plPag">' +
+        '<option value="">(não informar)</option>' +
+        (DB.formas || []).map(function(f){
+          return '<option value="' + esc(f.nome) + '">' + esc(f.nome) + '</option>';
+        }).join("") + '</select></div>' +
+    '</div>' +
+    '<p class="sub" style="margin:8px 0 0;font-size:11.5px">Sem preço a venda entra com volume e ' +
+    'valor zero — depois você ajusta. Com preço, cada dia vira duas vendas (Posto 1 e Posto 2) ' +
+    'com o valor calculado.</p>' +
+  '</div>';
+
+  // amostra dos últimos dias, para conferir antes
+  var ultimos = uteis.slice(-6).reverse();
+  html += '<div class="card tabela-card" style="margin-bottom:12px">' +
+    '<div style="padding:12px 14px 0"><h3 style="font-size:13px;margin:0 0 2px">3. Conferir e importar</h3>' +
+    '<p class="sub" style="margin:0 0 8px">Últimos dias da planilha. Se algum número estiver ' +
+    'estranho, não importe: confira a planilha primeiro.</p></div>' +
+    '<div class="tabela-wrap"><table><thead><tr>' +
+      '<th>Data</th><th class="num">Posto 1 (L)</th><th class="num">Posto 2 (L)</th>' +
+      '<th class="num">Total (L)</th><th>Situação</th></tr></thead><tbody>' +
+    ultimos.map(function(d){
+      var tem = IMP_PLAN.existentes[d.data + "|Posto 1"] || IMP_PLAN.existentes[d.data + "|Posto 2"];
+      return '<tr><td class="negrito">' + esc(d.data.split("-").reverse().join("/")) + '</td>' +
+        '<td class="num">' + n0(d.p1) + '</td>' +
+        '<td class="num">' + n0(d.p2) + '</td>' +
+        '<td class="num negrito">' + n0(d.p1 + d.p2) + '</td>' +
+        '<td>' + (tem ? '<span class="tag tag-amarela">já lançado</span>'
+                      : '<span class="tag tag-verde">vai entrar</span>') + '</td></tr>';
+    }).join("") +
+    '</tbody></table></div></div>';
+
+  html += '<div class="card" style="padding:14px">' +
+    '<h3 style="font-size:13px;margin-bottom:6px">Antes de importar</h3>' +
+    '<ul class="sub" style="margin:0 0 12px 18px;font-size:12px;line-height:1.7">' +
+      '<li>Entram <strong>' + n0(uteis.length) + ' dia(s)</strong> · ' + lit(total) + ' no total</li>' +
+      '<li>Dias que já têm lançamento <strong>não são duplicados</strong> — eles são pulados</li>' +
+      '<li>Dá para desfazer: Cadastros → Zerar → <strong>Zerar compras e vendas</strong></li>' +
+    '</ul>' +
+    '<div class="acoes-form">' +
+      '<button class="btn" id="btnImportarPlanilha">Importar vendas da planilha</button>' +
+    '</div>' +
+    '<p class="sub" id="progPlanilha" style="margin:10px 0 0;font-size:12px"></p>' +
+  '</div>';
+
+  alvo.innerHTML = html;
+
+  function atualizarPrecoPlanilha(){
+    var formaNome = document.getElementById("plPag").value;
+    var forma = (DB.formas || []).filter(function(f){ return f.nome === formaNome; })[0];
+    var p = precoDoCadastroSalvo(document.getElementById("plComb").value, forma ? forma.id : null);
+    if (!p) p = precos[document.getElementById("plComb").value] || 0;
+    document.getElementById("plPreco").value = p ? String(p).replace(".", ",") : "";
+  }
+  document.getElementById("plComb").onchange = atualizarPrecoPlanilha;
+  document.getElementById("plPag").onchange = atualizarPrecoPlanilha;
+
+  document.getElementById("btnImportarPlanilha").onclick = importarVendasDaPlanilha;
+}
+
+/* Preço do combustível já cadastrado em Cadastros → Preços.
+   Usa a mesma regra da tela de vendas: o preço do par
+   (combustível + forma de pagamento) vence o preço padrão do
+   combustível. Serve só para já vir preenchido — o dono pode
+   trocar o valor antes de importar. */
+function precoDoCadastroSalvo(combId, formaId){
+  var lista = (DB.precos || []);
+  var exato = lista.filter(function(p){
+    return p.combustivel_id === combId && formaId && p.forma_pagamento_id === formaId;
+  })[0];
+  if (exato) return Number(exato.preco_litro) || 0;
+  var padrao = lista.filter(function(p){
+    return p.combustivel_id === combId && !p.forma_pagamento_id;
+  })[0];
+  return padrao ? (Number(padrao.preco_litro) || 0) : 0;
+}
+
+function precoVigenteTela(combId){
+  return precoDoCadastroSalvo(combId, null);
+}
+
+/* ---- grava as vendas ---- */
+async function importarVendasDaPlanilha(){
+  var btn = document.getElementById("btnImportarPlanilha");
+  var prog = document.getElementById("progPlanilha");
+  var combId = document.getElementById("plComb").value;
+  var preco = toNum(document.getElementById("plPreco").value);
+  var pag = document.getElementById("plPag").value;
+
+  if (!combId){ alert("Escolha o combustível."); return; }
+
+  var corte = "2023-09-01";
+  var uteis = IMP_PLAN.dias.filter(function(d){
+    return d.data >= corte && (d.p1 + d.p2) > 0;
+  });
+
+  // monta os registros, pulando dia/posto que já existe
+  var registros = [];
+  var pulados = 0;
+  uteis.forEach(function(d){
+    [["Posto 1", d.p1], ["Posto 2", d.p2]].forEach(function(par){
+      var litros = Number(par[1]) || 0;
+      if (litros <= 0) return;
+      if (IMP_PLAN.existentes[d.data + "|" + par[0]]){ pulados++; return; }
+      registros.push({
+        data: d.data,
+        posto: par[0],
+        combustivel_id: combId,
+        litros: Math.round(litros * 1000) / 1000,
+        preco_litro: preco || 0.01,
+        valor_total: Math.round(litros * (preco || 0.01) * 100) / 100,
+        forma_pagamento: pag || null,
+        observacao: "Importado da planilha " + (IMP_PLAN.arquivo || "")
+      });
+    });
+  });
+
+  if (!registros.length){
+    alert("Nada a importar: todos os dias da planilha já estão lançados no sistema.");
+    return;
+  }
+
+  var ok = confirm("Importar " + n0(registros.length) + " lançamento(s) de venda" +
+    (pulados ? " (" + n0(pulados) + " pulado(s) por já existirem)" : "") +
+    "?\n\nTotal de litros: " + lit(registros.reduce(function(s, r){ return s + r.litros; }, 0)) +
+    "\n\nDá para desfazer em Cadastros → Zerar.");
+  if (!ok) return;
+
+  btn.disabled = true;
+  btn.textContent = "Importando…";
+
+  var enviados = 0, falhas = 0, primeiroErro = "";
+  var LOTE = 200;
+
+  for (var i = 0; i < registros.length; i += LOTE){
+    var pedaco = registros.slice(i, i + LOTE);
+    if (prog) prog.textContent = "Enviando " + n0(Math.min(i + LOTE, registros.length)) +
+      " de " + n0(registros.length) + "…";
+
+    var r = await inserir("vendas", pedaco);
+    if (r.ok){
+      enviados += pedaco.length;
+    } else {
+      // se o lote inteiro falhar, tenta um a um para não perder tudo
+      for (var j = 0; j < pedaco.length; j++){
+        var r1 = await inserir("vendas", pedaco[j]);
+        if (r1.ok) enviados++;
+        else { falhas++; if (!primeiroErro) primeiroErro = r1.erro || r.error || ""; }
+      }
+    }
+  }
+
+  await recarregar();
+
+  if (prog) prog.textContent = "Pronto: " + n0(enviados) + " lançamento(s) gravado(s)" +
+    (falhas ? " · " + n0(falhas) + " falha(s)" : "") + ".";
+
+  btn.disabled = false;
+  btn.textContent = "Importar vendas da planilha";
+
+  if (falhas){
+    alert("Importados " + n0(enviados) + " lançamento(s).\n" +
+      n0(falhas) + " falharam.\n\nPrimeiro erro do banco:\n" + primeiroErro);
+  } else {
+    flash(n0(enviados) + " venda(s) importada(s) da planilha · " + lit(
+      registros.reduce(function(s, r){ return s + r.litros; }, 0)));
+  }
+}
+
+/* ============================================================
    TELA: CADASTROS
    ============================================================ */
 var ABA_CAD = "combustiveis";
@@ -4812,6 +5695,7 @@ function telaCadastros(host){
     { id:"fornecedores", nome:"Fornecedores" },
     { id:"usuarios", nome:"Usuários" },
     { id:"log", nome:"Log" },
+    { id:"planilha", nome:"Importar planilha" },
     { id:"zerar", nome:"Zerar" },
     { id:"versoes", nome:"Versões" },
     { id:"backup", nome:"Backup" }
@@ -4831,6 +5715,7 @@ function telaCadastros(host){
   else if (ABA_CAD === "usuarios") cadUsuarios();
   else if (ABA_CAD === "log") cadLog();
   else if (ABA_CAD === "zerar") cadZerar();
+  else if (ABA_CAD === "planilha") cadImportarPlanilha();
   else if (ABA_CAD === "combustiveis") cadCombustiveis();
   else if (ABA_CAD === "tanques") cadTanques();
   else if (ABA_CAD === "caminhoes") cadCaminhoes();
