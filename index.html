@@ -242,7 +242,7 @@ tbody tr:hover{background:#f8fafc}
 
     <button class="btn sec" id="btnInstalarLogin" style="width:100%;margin-top:2px">Instalar App</button>
     <p class="dica-login" id="dicaInstalarLogin" hidden style="text-align:center;margin-top:8px"></p>
-    <p class="rodape-versao"><span id="versaoLogin">V 0.0.24</span> · <span id="quemEntrou"></span></p>
+    <p class="rodape-versao"><span id="versaoLogin">V 0.0.25</span> · <span id="quemEntrou"></span></p>
   </div>
 </div>
 
@@ -259,7 +259,7 @@ tbody tr:hover{background:#f8fafc}
     </div>
     <nav id="menu"></nav>
     <div class="pe-lateral">
-      <div class="selo-versao" id="versaoSelo">V 0.0.24</div>
+      <div class="selo-versao" id="versaoSelo">V 0.0.25</div>
       <div class="usuario"><strong>Frank</strong><span>Administrador</span></div>
       <button class="btn" style="width:100%;height:34px;font-size:12.5px;margin-bottom:6px" id="btnInstalarLateral">Instalar App</button>
       <button class="btn sec" style="width:100%;height:34px;font-size:12.5px" id="btnSair">Sair</button>
@@ -275,7 +275,7 @@ tbody tr:hover{background:#f8fafc}
           </svg>
         </div>
         <div class="logo-txt"><strong style="font-size:13px">Auto Posto Icavel</strong>
-          <span id="versaoTopoMobile" style="font-size:10px;color:#94a3b8;font-weight:600">V 0.0.24</span>
+          <span id="versaoTopoMobile" style="font-size:10px;color:#94a3b8;font-weight:600">V 0.0.25</span>
         </div>
       </div>
       <div style="display:flex;gap:6px">
@@ -288,7 +288,7 @@ tbody tr:hover{background:#f8fafc}
     <main id="view"></main>
     <div class="rodape">
       <span>Auto Posto Icavel · dados salvos neste navegador</span>
-      <span id="versaoRodape">V 0.0.24</span>
+      <span id="versaoRodape">V 0.0.25</span>
     </div>
   </div>
 
@@ -296,7 +296,7 @@ tbody tr:hover{background:#f8fafc}
 
 <!-- Versão sempre à vista: fica fixa no canto de TODA tela,
      inclusive no login e nas telas que rolam muito. -->
-<div id="etiquetaVersao" class="etiqueta-versao" title="Versão do sistema">V 0.0.24</div>
+<div id="etiquetaVersao" class="etiqueta-versao" title="Versão do sistema">V 0.0.25</div>
 
 <div class="flash" id="flash"></div>
 
@@ -988,7 +988,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.0.24";
+var VERSAO = "V 0.0.25";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -5613,7 +5613,10 @@ function cadImportarPlanilha(){
       '<h3 style="font-size:13.5px;margin-bottom:4px">1. Escolher a planilha</h3>' +
       '<p class="sub" style="margin-bottom:12px">Aceita o arquivo .xlsx da planilha de vendas ' +
       '(uma aba por mês, com as colunas <strong>PI</strong> e <strong>PII</strong> de litros). ' +
-      'O arquivo é lido aqui no seu navegador — nada é enviado para fora.</p>' +
+      'O arquivo é lido no seu navegador e só depois enviado ao sistema, junto com os litros.</p>' +
+      '<p class="sub" style="margin-bottom:12px;color:#991b1b"><strong>Importar substitui a anterior:</strong> ' +
+      'o arquivo e os litros da importação anterior são apagados antes de a planilha nova entrar. ' +
+      'A planilha é conferida inteira antes de apagar qualquer coisa.</p>' +
       '<div class="campo" style="max-width:420px"><label>Arquivo .xlsx</label>' +
         '<input type="file" id="arqPlanilha" accept=".xlsx"></div>' +
       '<div id="resultadoPlanilha" style="margin-top:14px"></div>' +
@@ -5627,7 +5630,7 @@ function cadImportarPlanilha(){
   };
 }
 
-/* ---- o que já existe em historico_diario, para não duplicar ---- */
+/* ---- o que já existe em historico_diario (vem da planilha) ---- */
 function mapaDeHistoricoExistente(){
   var m = {};
   DB.historico.forEach(function(h){
@@ -5636,7 +5639,7 @@ function mapaDeHistoricoExistente(){
   return m;
 }
 
-/* ---- confere o que já existe no sistema, para não duplicar ---- */
+/* ---- o que já está lançado em vendas/compras (digitado no sistema) ---- */
 function mapaDeVendasExistentes(){
   var m = {};
   DB.vendas.forEach(function(v){
@@ -5646,88 +5649,169 @@ function mapaDeVendasExistentes(){
   return m;
 }
 
-/* ---- lê o arquivo e mostra a prévia ---- */
+/* ---- lê o arquivo, VALIDA INTEIRO e só então mostra a prévia ----
+   Nada é apagado aqui. A validação é a mesma que o banco faz de
+   novo antes de gravar: se a planilha estiver errada, a importação
+   para na leitura e a anterior fica intacta. */
 async function lerPlanilhaDeVendas(arq){
   var alvo = document.getElementById("resultadoPlanilha");
-  alvo.innerHTML = '<p class="sub" style="margin:0">Lendo a planilha…</p>';
+  alvo.innerHTML = '<p class="sub" style="margin:0">Lendo e conferindo a planilha…</p>';
 
   try {
     var buf = await arq.arrayBuffer();
     var r = vendasDaPlanilha(buf);
+    var v = validarPlanilha(r);
 
-    if (!r || !r.dias.length){
+    if (!v.ok){
       alvo.innerHTML = '<div class="aviso-lista" style="background:#fef2f2;border-color:#fecaca;color:#991b1b">' +
-        'Não encontrei nenhum dia com litros nessa planilha. Confira se é o arquivo certo ' +
-        '(uma aba por mês, com as colunas PI e PII).</div>';
+        '<strong>A planilha foi recusada e nada foi apagado.</strong><br>' + esc(v.erro) + '</div>';
+      IMP_PLAN.dias = [];
       return;
     }
 
-    IMP_PLAN.dias = r.dias;
+    IMP_PLAN.dias = v.dias;
     IMP_PLAN.resumo = r.resumo;
     IMP_PLAN.arquivo = arq.name;
     IMP_PLAN.arquivoLido = arq;
     IMP_PLAN.existentes = mapaDeVendasExistentes();
     IMP_PLAN.histExistentes = mapaDeHistoricoExistente();
+    IMP_PLAN.estado = await estadoPlanilhaNoBanco();
 
     desenharPreviaPlanilha();
   } catch(e){
     alvo.innerHTML = '<div class="aviso-lista" style="background:#fef2f2;border-color:#fecaca;color:#991b1b">' +
-      'Não consegui ler o arquivo: ' + esc(e.message || e) +
+      '<strong>Não consegui ler o arquivo — nada foi apagado.</strong><br>' + esc(e.message || e) +
       '<br>Use o arquivo .xlsx original da planilha de vendas (não o .xls nem PDF).</div>';
+    IMP_PLAN.dias = [];
   }
 }
 
-/* ---- prévia: o que vai entrar, o que já existe, o que falta ---- */
+/* ---- a validação que protege a exclusão ----
+   Antes de apagar a importação anterior, a planilha nova tem de
+   estar inteira: dias com data de verdade, litros numéricos e não
+   negativos, nenhum dia repetido, nada depois de 31/12/2026 e
+   total maior que zero. */
+function validarPlanilha(r){
+  if (!r || !r.dias || !r.dias.length)
+    return { ok:false, erro:"Nenhum dia com litros foi encontrado. Confira se é o arquivo certo " +
+      "(uma aba por mês, com as colunas PI e PII)." };
+
+  var dentro = r.dias.filter(function(d){ return d.data <= CORTE_HISTORICO; });
+  var fora   = r.dias.filter(function(d){ return d.data > CORTE_HISTORICO; });
+
+  if (!dentro.length)
+    return { ok:false, erro:"A planilha não tem nenhum dia até 31/12/2026. " +
+      (fora.length ? "Todos os " + n0(fora.length) + " dia(s) dela são de 2027 em diante, " +
+        "e de 2027 em diante o controle é por combustível, lançado no sistema." : "") };
+
+  var vistos = {}, repetidos = [];
+  var uteis = [], soma = 0, somaP1 = 0, somaP2 = 0;
+
+  for (var i = 0; i < dentro.length; i++){
+    var d = dentro[i];
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d.data)) || !dataValida(Number(d.data.slice(0,4)),
+        Number(d.data.slice(5,7)), Number(d.data.slice(8,10))))
+      return { ok:false, erro:"Existe uma data que não existe no calendário: " + esc(d.data) + "." };
+
+    var p1 = numDeCelula(d.p1), p2 = numDeCelula(d.p2);
+    if (p1 === null || p2 === null)
+      return { ok:false, erro:"O dia " + d.data.split("-").reverse().join("/") +
+        " está sem os litros dos dois postos." };
+    if (p1 < 0 || p2 < 0)
+      return { ok:false, erro:"O dia " + d.data.split("-").reverse().join("/") +
+        " tem litros negativos." };
+
+    if (vistos[d.data]){ repetidos.push(d.data); }
+    vistos[d.data] = true;
+
+    if (p1 + p2 <= 0) continue;          // dia sem volume não entra
+    uteis.push({ data: d.data, p1: Math.round(p1 * 100) / 100, p2: Math.round(p2 * 100) / 100 });
+    soma += p1 + p2; somaP1 += p1; somaP2 += p2;
+  }
+
+  if (repetidos.length)
+    return { ok:false, erro:"Existem " + repetidos.length + " dia(s) repetido(s) na planilha (" +
+      repetidos.slice(0, 3).join(", ") + ")." };
+
+  if (!uteis.length)
+    return { ok:false, erro:"Todos os dias da planilha estão com zero litro." };
+
+  if (soma <= 0)
+    return { ok:false, erro:"O total de litros deu zero." };
+
+  uteis.sort(function(a, b){ return a.data < b.data ? -1 : 1; });
+
+  return { ok:true, dias: uteis, foraDoCorte: fora,
+    total: soma, totalP1: somaP1, totalP2: somaP2,
+    de: uteis[0].data, ate: uteis[uteis.length - 1].data };
+}
+
+/* ---- o que está gravado hoje, lido do banco (não da memória) ---- */
+async function estadoPlanilhaNoBanco(){
+  var vazio = { dias:0, litros:0, de:null, ate:null, ultima_importacao:null };
+  if (!CLIENTE) return vazio;
+  try {
+    var r = await CLIENTE.rpc("estado_historico_planilha");
+    if (r.error || !r.data) return vazio;
+    return r.data;
+  } catch(e){ return vazio; }
+}
+
+/* ---- prévia: o que sai, o que entra ---- */
 function desenharPreviaPlanilha(){
   var alvo = document.getElementById("resultadoPlanilha");
-  var dias = IMP_PLAN.dias;
+  var v = validarPlanilha({ dias: IMP_PLAN.dias });
+  var uteis = IMP_PLAN.dias;
 
-  /* Só até 31/12/2026: de 01/01/2027 em diante o controle é por
-     combustível, lançado no sistema (ou importado por outra via,
-     quando existir). A planilha nunca sobrescreve 2027. */
-  var uteis = dias.filter(function(d){
-    return d.data <= CORTE_HISTORICO && (d.p1 + d.p2) > 0;
-  });
-  var foraDoCorte = dias.filter(function(d){
-    return d.data > CORTE_HISTORICO && (d.p1 + d.p2) > 0;
-  });
+  var estado = IMP_PLAN.estado || { dias:0, litros:0 };
+  var antigos = Number(estado.dias) || 0;
+  var litrosAntigos = Number(estado.litros) || 0;
+  var f = function(iso){ return iso ? String(iso).slice(0,10).split("-").reverse().join("/") : "—"; };
 
   var total = uteis.reduce(function(s, d){ return s + d.p1 + d.p2; }, 0);
   var totalP1 = uteis.reduce(function(s, d){ return s + d.p1; }, 0);
   var totalP2 = uteis.reduce(function(s, d){ return s + d.p2; }, 0);
 
-  var jaTem = 0, novos = 0;
+  var iguais = 0;
   uteis.forEach(function(d){
-    if (IMP_PLAN.histExistentes[d.data]) jaTem++; else novos++;
+    var tem = IMP_PLAN.histExistentes[d.data];
+    if (tem && Math.abs(tem.p1 - d.p1) < 0.01 && Math.abs(tem.p2 - d.p2) < 0.01) iguais++;
   });
 
   var html = '';
 
   html += '<div class="kpis" style="margin-bottom:12px">' +
-    '<div class="card kpi"><span class="kpi-label">Dias na planilha</span>' +
+    '<div class="card kpi"><span class="kpi-label">Dias na planilha nova</span>' +
       '<div class="kpi-valor">' + n0(uteis.length) + '</div>' +
-      '<div class="kpi-nota">' + esc(uteis.length ? uteis[0].data.split("-").reverse().join("/") : "—") +
-      ' a ' + esc(uteis.length ? uteis[uteis.length - 1].data.split("-").reverse().join("/") : "—") + '</div></div>' +
-    '<div class="card kpi"><span class="kpi-label">Litros até 31/12/2026</span>' +
+      '<div class="kpi-nota">' + f(IMP_PLAN.de || (uteis[0] && uteis[0].data)) + ' a ' +
+      f(IMP_PLAN.ate || (uteis[uteis.length - 1] && uteis[uteis.length - 1].data)) + '</div></div>' +
+    '<div class="card kpi"><span class="kpi-label">Litros da planilha nova</span>' +
       '<div class="kpi-valor">' + lit(total) + '</div>' +
-      '<div class="kpi-nota">Posto 1: ' + lit(totalP1) + '</div></div>' +
-    '<div class="card kpi"><span class="kpi-label">Posto 2</span>' +
-      '<div class="kpi-valor">' + lit(totalP2) + '</div>' +
-      '<div class="kpi-nota">' + n0(novos) + ' dia(s) novo(s) · ' + n0(jaTem) + ' já no sistema</div></div>' +
+      '<div class="kpi-nota">Posto 1: ' + lit(totalP1) + ' · Posto 2: ' + lit(totalP2) + '</div></div>' +
+    '<div class="card kpi"><span class="kpi-label">Vai substituir</span>' +
+      '<div class="kpi-valor">' + n0(antigos) + ' dia(s)</div>' +
+      '<div class="kpi-nota">' + (antigos ? f(estado.de) + ' a ' + f(estado.ate) + ' · ' + lit(litrosAntigos)
+                                        : 'nenhuma importação anterior gravada') + '</div></div>' +
     '</div>';
 
-  // explicação do modelo, para não confundir volume total com por combustível
-  html += '<div class="card" style="padding:14px;margin-bottom:12px;border:1px solid #bfdbfe;background:#eff6ff">' +
-    '<h3 style="font-size:13px;margin:0 0 6px;color:#1e40af">Como esses dados ficam guardados</h3>' +
-    '<p class="sub" style="margin:0;color:#1e3a8a">A planilha só tem o <strong>volume total do dia</strong> em cada posto — ' +
-    'ela não diz se foi gasolina, etanol ou diesel. Por isso ela entra no <strong>histórico de volume</strong>, ' +
-    'data por data e posto por posto, e serve de <strong>base de comparação</strong>. ' +
-    'A partir de <strong>01/01/2027</strong> o sistema passa a controlar por combustível, e essas vendas ' +
-    'você lança em Vendas (ou entram pela importação, quando existir). ' +
-    'A planilha <strong>não sobrescreve 2027</strong>.</p>' +
-    (foraDoCorte.length ?
-      '<p class="sub" style="margin:8px 0 0;color:#92400e"><strong>' + n0(foraDoCorte.length) +
-      ' dia(s) da planilha são de 2027 e serão ignorados</strong> — desses em diante o controle é por combustível.</p>'
+  // o aviso central desta versão: substitui, não soma
+  html += '<div class="card" style="padding:14px;margin-bottom:12px;border:1px solid #fecaca;background:#fef2f2">' +
+    '<h3 style="font-size:13px;margin:0 0 6px;color:#991b1b">Esta importação SUBSTITUI a anterior</h3>' +
+    '<p class="sub" style="margin:0;color:#991b1b">' +
+      (antigos
+        ? 'A importação anterior tem <strong>' + n0(antigos) + ' dia(s)</strong> (' +
+          lit(litrosAntigos) + ', de ' + f(estado.de) + ' a ' + f(estado.ate) + '). ' +
+          'Ela é <strong>apagada por inteiro</strong> — arquivo e litros — e a planilha nova entra do zero. '
+        : 'Não há importação anterior gravada. A planilha nova entra do zero. ') +
+      'Não fica dia sobrando de importação antiga e não duplica dia.' +
+    '</p>' +
+    '<p class="sub" style="margin:6px 0 0;color:#991b1b"><strong>Vendas e compras digitadas no sistema ' +
+      'não são tocadas</strong> — elas ficam em Vendas e Compras, outra tabela.</p>' +
+    (antigos && uteis.length < antigos
+      ? '<p class="sub" style="margin:6px 0 0;color:#92400e;font-weight:700">Atenção: a planilha nova tem ' +
+        n0(uteis.length) + ' dia(s), menos que os ' + n0(antigos) + ' da anterior. ' +
+        'Depois de importar, o histórico fica com ' + n0(uteis.length) + ' dia(s).</p>'
       : '') +
   '</div>';
 
@@ -5735,8 +5819,8 @@ function desenharPreviaPlanilha(){
   var ultimos = uteis.slice(-6).reverse();
   html += '<div class="card tabela-card" style="margin-bottom:12px">' +
     '<div style="padding:12px 14px 0"><h3 style="font-size:13px;margin:0 0 2px">Conferir antes de importar</h3>' +
-    '<p class="sub" style="margin:0 0 8px">Últimos dias da planilha. Se algum número estiver estranho, ' +
-    'confira o arquivo antes de importar.</p></div>' +
+    '<p class="sub" style="margin:0 0 8px">Últimos dias da planilha, contra o que está gravado hoje. ' +
+    'Se algum número estiver estranho, confira o arquivo antes de importar.</p></div>' +
     '<div class="tabela-wrap"><table><thead><tr>' +
       '<th>Data</th><th class="num">Posto 1 (L)</th><th class="num">Posto 2 (L)</th>' +
       '<th class="num">Total (L)</th><th>Situação</th></tr></thead><tbody>' +
@@ -5758,13 +5842,17 @@ function desenharPreviaPlanilha(){
   html += '<div class="card" style="padding:14px">' +
     '<h3 style="font-size:13px;margin-bottom:6px">Antes de importar</h3>' +
     '<ul class="sub" style="margin:0 0 12px 18px;font-size:12px;line-height:1.7">' +
-      '<li>Entram <strong>' + n0(uteis.length) + ' dia(s)</strong> · ' + lit(total) + '</li>' +
-      '<li>Dia que já existe com o <strong>mesmo valor é pulado</strong>; com valor diferente é <strong>corrigido</strong></li>' +
-      '<li>Nada de 2027 é tocado</li>' +
-      '<li>Dá para desfazer: Cadastros → Zerar → <strong>Zerar histórico</strong></li>' +
+      '<li>Saem <strong>' + n0(antigos) + ' dia(s)</strong> da importação anterior' +
+        (antigos ? ' · ' + lit(litrosAntigos) : '') + '</li>' +
+      '<li>Entram <strong>' + n0(uteis.length) + ' dia(s)</strong> · ' + lit(total) +
+        (iguais ? ' (' + n0(iguais) + ' com o mesmo valor de hoje)' : '') + '</li>' +
+      '<li>A planilha é conferida inteira <strong>antes</strong> de apagar: se estiver errada, ' +
+        'a anterior fica como está</li>' +
+      '<li>Nada de 2027 é tocado; vendas e compras digitadas também não</li>' +
+      '<li>Exige a permissão <strong>excluir lançamentos</strong> — é exclusão, não tem desfazer</li>' +
     '</ul>' +
     '<div class="acoes-form">' +
-      '<button class="btn" id="btnImportarPlanilha">Importar volume até 2026</button>' +
+      '<button class="btn perigo" id="btnImportarPlanilha">Substituir pela planilha nova</button>' +
     '</div>' +
     '<p class="sub" id="progPlanilha" style="margin:10px 0 0;font-size:12px"></p>' +
   '</div>';
@@ -5773,95 +5861,126 @@ function desenharPreviaPlanilha(){
   document.getElementById("btnImportarPlanilha").onclick = importarVendasDaPlanilha;
 }
 
-/* ---- grava o volume no histórico (data + litros por posto) ---- */
+/* ---- apaga o arquivo antigo no Storage (se houver) ---- */
+async function apagarArquivosDePlanilha(){
+  var apagados = 0, erro = "";
+  if (!CLIENTE) return { apagados:0, erro:"" };
+  try {
+    var r = await CLIENTE.rpc("arquivos_planilha");
+    var lista = (r.data && r.data.arquivos) || [];
+    for (var i = 0; i < lista.length; i++){
+      var d = await CLIENTE.storage.from("planilhas-vendas").remove([lista[i]]);
+      if (d.error){ if (!erro) erro = d.error.message; }
+      else apagados++;
+    }
+  } catch(e){ erro = e.message || String(e); }
+  return { apagados: apagados, erro: erro };
+}
+
+/* ---- A IMPORTAÇÃO: apaga a anterior e grava a nova, numa chamada ---- */
 async function importarVendasDaPlanilha(){
   var btn = document.getElementById("btnImportarPlanilha");
   var prog = document.getElementById("progPlanilha");
 
-  var uteis = IMP_PLAN.dias.filter(function(d){
-    return d.data <= CORTE_HISTORICO && (d.p1 + d.p2) > 0;
-  });
+  // 1) valida de novo, agora do zero, o que vai ser enviado
+  var v = validarPlanilha({ dias: IMP_PLAN.dias });
+  if (!v.ok){ alert("A planilha foi recusada e nada foi apagado:\n\n" + v.erro); return; }
 
-  // o que precisa gravar: dia novo, ou dia que já existe com valor
-  // diferente (correção). Dia igual é pulado.
-  var registros = [];
-  var iguais = 0;
-  uteis.forEach(function(d){
-    var atual = IMP_PLAN.histExistentes[d.data];
-    if (atual &&
-        Math.abs(atual.p1 - d.p1) < 0.01 &&
-        Math.abs(atual.p2 - d.p2) < 0.01){ iguais++; return; }
-    registros.push({
-      data: d.data,
-      p1: Math.round(d.p1 * 100) / 100,
-      p2: Math.round(d.p2 * 100) / 100
-    });
-  });
+  var estado = IMP_PLAN.estado || { dias:0, litros:0 };
+  var antigos = Number(estado.dias) || 0;
+  var f = function(iso){ return iso ? String(iso).slice(0,10).split("-").reverse().join("/") : "—"; };
 
-  if (!registros.length){
-    alert("Nada a fazer: o histórico já está igual à planilha nos " +
-      n0(uteis.length) + " dias do período.");
-    return;
-  }
+  // 2) confirmação com as contagens na mão
+  var texto = "SUBSTITUIR A IMPORTAÇÃO ANTERIOR?\n\n";
+  texto += "Vai sair: " + n0(antigos) + " dia(s) da importação anterior" +
+           (antigos ? " (" + f(estado.de) + " a " + f(estado.ate) + " · " + lit(estado.litros) + ")" : "") +
+           ".\n";
+  texto += "Vai entrar: " + n0(v.dias.length) + " dia(s), de " + f(v.de) + " a " + f(v.ate) +
+           " · " + lit(v.total) + ".\n\n";
+  if (antigos && v.dias.length < antigos)
+    texto += "ATENÇÃO: a planilha nova tem MENOS dias que a anterior (" +
+             n0(v.dias.length) + " contra " + n0(antigos) + ").\n\n";
+  texto += "O arquivo da planilha anterior também é apagado.\n";
+  texto += "Vendas e compras digitadas no sistema não são tocadas.\n";
+  texto += "Essa exclusão não tem desfazer.";
+  if (!confirm(texto)) return;
 
-  var totalGravar = registros.reduce(function(s, r){ return s + r.p1 + r.p2; }, 0);
-  var ok = confirm("Gravar o volume de " + n0(registros.length) + " dia(s) no histórico" +
-    (iguais ? " (" + n0(iguais) + " já estão iguais e serão pulados)" : "") +
-    "?\n\nLitros nesses dias: " + lit(totalGravar) +
-    "\n\nIsso NÃO cria venda por combustível — é a base de comparação até 2026." +
-    "\n\nDá para desfazer em Cadastros → Zerar.");
-  if (!ok) return;
+  var digitado = prompt("Para confirmar, digite SUBSTITUIR em letras maiúsculas:");
+  if (digitado !== "SUBSTITUIR"){ alert("Operação cancelada. Nada foi apagado."); return; }
 
   btn.disabled = true;
-  btn.textContent = "Gravando…";
+  btn.textContent = "Substituindo…";
+  if (prog) prog.textContent = "Apagando a importação anterior e gravando a nova…";
 
-  var enviados = 0, falhas = 0, primeiroErro = "";
-  var LOTE = 200;
+  try {
+    // 3) o banco valida de novo, apaga a anterior e grava a nova
+    //    na MESMA transação: ou acontece tudo, ou nada.
+    var r = await CLIENTE.rpc("substituir_historico_planilha", {
+      p_dias: v.dias,
+      p_arquivo: IMP_PLAN.arquivo,
+      p_path: null
+    });
 
-  for (var i = 0; i < registros.length; i += LOTE){
-    var pedaco = registros.slice(i, i + LOTE);
-    if (prog) prog.textContent = "Gravando " + n0(Math.min(i + LOTE, registros.length)) +
-      " de " + n0(registros.length) + "…";
+    if (r.error){
+      if (prog) prog.textContent = "";
+      alert("Não foi possível importar:\n\n" + r.error.message +
+        "\n\nA importação anterior está intacta.");
+      btn.disabled = false;
+      btn.textContent = "Substituir pela planilha nova";
+      return;
+    }
 
-    /* upsert pela data: historico_diario tem `data` como chave
-       primária, então o on conflict atualiza o dia que já existe. */
-    var r = await gravarHistorico(pedaco);
-    if (r.ok){
-      enviados += pedaco.length;
-    } else {
-      for (var j = 0; j < pedaco.length; j++){
-        var r1 = await gravarHistorico([pedaco[j]]);
-        if (r1.ok) enviados++;
-        else { falhas++; if (!primeiroErro) primeiroErro = r1.erro || r.erro || ""; }
+    var res = r.data || {};
+
+    // 4) apaga o arquivo antigo no Storage e sobe o novo
+    if (prog) prog.textContent = "Apagando o arquivo antigo e guardando o novo…";
+    var st = await apagarArquivosDePlanilha();
+    var avisoArquivo = "";
+
+    if (IMP_PLAN.arquivoLido && res.importacao_id){
+      var nome = Date.now() + "-" + String(IMP_PLAN.arquivo || "planilha.xlsx")
+        .replace(/[^a-zA-Z0-9._-]/g, "_");
+      var up = await CLIENTE.storage.from("planilhas-vendas").upload(nome, IMP_PLAN.arquivoLido, {
+        contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        upsert: true
+      });
+      if (up.error){
+        avisoArquivo = "O arquivo não subiu para o armazenamento (" + up.error.message +
+          "), mas os litros foram gravados.";
+      } else {
+        await CLIENTE.rpc("registrar_arquivo_planilha", { p_importacao: res.importacao_id, p_path: nome });
       }
     }
+
+    await recarregar();
+
+    if (prog) prog.textContent = "Pronto: " + n0(res.anteriores_apagadas || 0) +
+      " dia(s) apagado(s) da anterior · " + n0(res.gravadas || 0) + " dia(s) gravado(s) da nova.";
+
+    btn.disabled = false;
+    btn.textContent = "Substituir pela planilha nova";
+
+    var fim = "Importação substituída.\n\n" +
+      "Apagados da anterior: " + n0(res.anteriores_apagadas || 0) + " dia(s)" +
+        ((res.anteriores_apagadas || 0) ? " (" + f(res.anterior_de) + " a " + f(res.anterior_ate) +
+          " · " + lit(res.litros_apagados) + ")" : "") + "\n" +
+      "Gravados da nova: " + n0(res.gravadas || 0) + " dia(s), de " + f(res.nova_de) + " a " +
+        f(res.nova_ate) + " · " + lit(res.litros_gravados) + "\n" +
+      "Arquivo antigo apagado do armazenamento: " + n0(st.apagados) + "\n";
+    if (avisoArquivo) fim += "\n" + avisoArquivo;
+
+    alert(fim);
+    flash("Planilha substituída: " + n0(res.anteriores_apagadas || 0) + " dia(s) apagado(s) · " +
+      n0(res.gravadas || 0) + " gravado(s)");
+    desenharPreviaPlanilha();
+
+  } catch(e){
+    if (prog) prog.textContent = "";
+    alert("Não foi possível importar:\n\n" + (e.message || e) +
+      "\n\nA importação anterior está intacta.");
+    btn.disabled = false;
+    btn.textContent = "Substituir pela planilha nova";
   }
-
-  await recarregar();
-
-  if (prog) prog.textContent = "Pronto: " + n0(enviados) + " dia(s) gravado(s)" +
-    (falhas ? " · " + n0(falhas) + " falha(s)" : "") + ".";
-
-  btn.disabled = false;
-  btn.textContent = "Importar volume até 2026";
-
-  if (falhas){
-    alert("Gravados " + n0(enviados) + " dia(s).\n" +
-      n0(falhas) + " falharam.\n\nPrimeiro erro do banco:\n" + primeiroErro);
-  } else {
-    flash(n0(enviados) + " dia(s) gravados no histórico · " + lit(totalGravar));
-  }
-}
-
-/* Grava no historico_diario, atualizando o dia se já existir.
-   A tabela tem `data` como chave primária, então o upsert usa a data. */
-async function gravarHistorico(lista){
-  if (!window.CLIENTE) return { ok:false, erro:"Sem conexão com o banco." };
-  var r = await CLIENTE
-    .from("historico_diario")
-    .upsert(lista, { onConflict: "data" });
-  if (r.error) return { ok:false, erro: r.error.message };
-  return { ok:true, dados: r.data };
 }
 
 /* ============================================================
