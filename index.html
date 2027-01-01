@@ -7378,6 +7378,8 @@ async function iniciar(){
         }
         document.getElementById("senhaLogin").value = "";
         mostrarTravaLogin();
+        // se a trava armou agora, o botão já está desabilitado: não religar
+        if (esperaRestante() > 0) return;
         btn.disabled = false; btn.textContent = "Entrar";
         return;
       }
