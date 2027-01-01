@@ -1,21 +1,16 @@
 /* ============================================================
-   SCP — Service Worker  (cache scp-v24)
+   SCP — Service Worker
    Serve dois propósitos:
      1. Torna o app instalável (o navegador exige um service worker
         com um manipulador de fetch para oferecer o botão Instalar).
-     2. Abre rápido e continua abrindo com internet ruim.
-
-   REGRA DE SEGURANÇA (camada 3): o HTML e o JS do app são
-   REDE PRIMEIRO. Cache primeiro prende o usuário numa versão velha,
-   e uma versão velha pode ter falha de segurança já corrigida.
-   O cache só assume quando a rede falha (app offline).
-
-   Os DADOS nunca ficam aqui: vêm sempre do Supabase, pela rede.
-   Este service worker NÃO guarda nenhuma resposta da API.
+     2. Guarda os arquivos do app em cache, para abrir rápido e
+        continuar abrindo mesmo com internet ruim.
+   Os DADOS nunca ficam aqui: eles vêm sempre do Supabase, pela rede.
    ============================================================ */
 
-var CACHE = "scp-v24";
-var ESSENCIAIS = [
+var CACHE = "scp-v25";
+var ARQUIVOS = [
+  "./",
   "index.html",
   "manifest.webmanifest",
   "icone-192.png",
@@ -28,7 +23,7 @@ self.addEventListener("install", function(ev){
   ev.waitUntil(
     caches.open(CACHE).then(function(c){
       // addAll falha inteiro se um arquivo faltar: faz um por um
-      return Promise.all(ESSENCIAIS.map(function(a){
+      return Promise.all(ARQUIVOS.map(function(a){
         return c.add(a).catch(function(){ /* segue sem esse arquivo */ });
       }));
     }).then(function(){ return self.skipWaiting(); })
@@ -51,20 +46,35 @@ self.addEventListener("fetch", function(ev){
   // só mexe em GET do próprio site
   if (req.method !== "GET") return;
   var url = new URL(req.url);
-  if (url.origin !== self.location.origin) return;   // Supabase fica de fora
+  if (url.origin !== self.location.origin) return;
 
-  // navegação e arquivos do app: REDE PRIMEIRO, cache só se falhar
-  ev.respondWith(
-    fetch(req).then(function(r){
-      if (r && r.status === 200){
+  // navegação (abrir o app): tenta rede, cai para o cache se falhar
+  if (req.mode === "navigate"){
+    ev.respondWith(
+      fetch(req).then(function(r){
         var copia = r.clone();
-        var chave = (req.mode === "navigate") ? "index.html" : req;
-        caches.open(CACHE).then(function(c){ c.put(chave, copia); }).catch(function(){});
-      }
-      return r;
-    }).catch(function(){
-      return caches.match(req.mode === "navigate" ? "index.html" : req)
-        .then(function(r){ return r || caches.match("index.html"); });
+        caches.open(CACHE).then(function(c){ c.put("index.html", copia); });
+        return r;
+      }).catch(function(){
+        return caches.match("index.html").then(function(r){
+          return r || caches.match("./");
+        });
+      })
+    );
+    return;
+  }
+
+  // demais arquivos do app: cache primeiro, rede depois
+  ev.respondWith(
+    caches.match(req).then(function(cacheado){
+      if (cacheado) return cacheado;
+      return fetch(req).then(function(r){
+        if (r && r.status === 200){
+          var copia = r.clone();
+          caches.open(CACHE).then(function(c){ c.put(req, copia); });
+        }
+        return r;
+      }).catch(function(){ return cacheado; });
     })
   );
 });

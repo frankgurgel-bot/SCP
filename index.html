@@ -228,13 +228,9 @@ tbody tr:hover{background:#f8fafc}
         </div>
         <div class="campo">
           <label for="senhaLogin">Senha</label>
-          <div style="position:relative">
-            <input id="senhaLogin" type="password" placeholder="Sua senha" autocomplete="current-password" required style="padding-right:58px;width:100%">
-            <button type="button" id="btnVerSenha" class="btn sec mini" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);height:26px;min-width:46px;padding:0 8px;font-size:11.5px">Ver</button>
-          </div>
+          <input id="senhaLogin" type="password" placeholder="Sua senha" autocomplete="current-password" required>
         </div>
         <p id="erroLogin" class="erro" hidden></p>
-        <p id="travaLogin" class="erro" hidden></p>
         <button type="submit" class="btn" id="btnEntrar">Entrar</button>
         <p class="dica-login">Não tem acesso? Peça ao administrador do sistema para criar seu usuário.</p>
       </form>
@@ -246,7 +242,7 @@ tbody tr:hover{background:#f8fafc}
 
     <button class="btn sec" id="btnInstalarLogin" style="width:100%;margin-top:2px">Instalar App</button>
     <p class="dica-login" id="dicaInstalarLogin" hidden style="text-align:center;margin-top:8px"></p>
-    <p class="rodape-versao"><span id="versaoLogin">V 0.0.23</span> · <span id="quemEntrou"></span></p>
+    <p class="rodape-versao"><span id="versaoLogin">V 0.0.24</span> · <span id="quemEntrou"></span></p>
   </div>
 </div>
 
@@ -263,7 +259,7 @@ tbody tr:hover{background:#f8fafc}
     </div>
     <nav id="menu"></nav>
     <div class="pe-lateral">
-      <div class="selo-versao" id="versaoSelo">V 0.0.23</div>
+      <div class="selo-versao" id="versaoSelo">V 0.0.24</div>
       <div class="usuario"><strong>Frank</strong><span>Administrador</span></div>
       <button class="btn" style="width:100%;height:34px;font-size:12.5px;margin-bottom:6px" id="btnInstalarLateral">Instalar App</button>
       <button class="btn sec" style="width:100%;height:34px;font-size:12.5px" id="btnSair">Sair</button>
@@ -279,7 +275,7 @@ tbody tr:hover{background:#f8fafc}
           </svg>
         </div>
         <div class="logo-txt"><strong style="font-size:13px">Auto Posto Icavel</strong>
-          <span id="versaoTopoMobile" style="font-size:10px;color:#94a3b8;font-weight:600">V 0.0.23</span>
+          <span id="versaoTopoMobile" style="font-size:10px;color:#94a3b8;font-weight:600">V 0.0.24</span>
         </div>
       </div>
       <div style="display:flex;gap:6px">
@@ -291,8 +287,8 @@ tbody tr:hover{background:#f8fafc}
 
     <main id="view"></main>
     <div class="rodape">
-      <span>Auto Posto Icavel · dados no servidor (Supabase)</span>
-      <span id="versaoRodape">V 0.0.23</span>
+      <span>Auto Posto Icavel · dados salvos neste navegador</span>
+      <span id="versaoRodape">V 0.0.24</span>
     </div>
   </div>
 
@@ -300,7 +296,7 @@ tbody tr:hover{background:#f8fafc}
 
 <!-- Versão sempre à vista: fica fixa no canto de TODA tela,
      inclusive no login e nas telas que rolam muito. -->
-<div id="etiquetaVersao" class="etiqueta-versao" title="Versão do sistema">V 0.0.23</div>
+<div id="etiquetaVersao" class="etiqueta-versao" title="Versão do sistema">V 0.0.24</div>
 
 <div class="flash" id="flash"></div>
 
@@ -351,143 +347,17 @@ function iniciarCliente(){
   });
 }
 
-/* ============================================================
-   TRAVA DE TENTATIVAS NO LOGIN  (camada 2 de segurança)
-
-   Regra: 5 erros -> espera 1 min · 10 erros -> 5 min · 20 -> 30 min
-   30 -> 1 dia, e cada novo erro rearma mais 1 dia. Só um login
-   correto zera o contador.
-
-   Limite honesto desta camada: ela protege contra alguém tentando
-   senhas no navegador. Quem limpar os dados do site reinicia o
-   contador — do lado do aparelho não existe jeito de impedir isso.
-   Contra esse caso quem protege é o próprio Supabase Auth, que tem
-   limite de tentativas por e-mail/por IP no servidor.
-
-   O contador fica em localStorage porque é a única coisa que
-   sobrevive ao F5 — e ele NÃO guarda dado nenhum da empresa, só o
-   número de erros e a hora até quando está travado.
-   ============================================================ */
-var CHAVE_TRAVA = "scp_trava_login_v1";
-var NIVEIS_TRAVA = [
-  { erros: 5,  ms:      60 * 1000 },   // 1 minuto
-  { erros: 10, ms:  5 * 60 * 1000 },   // 5 minutos
-  { erros: 20, ms: 30 * 60 * 1000 },   // 30 minutos
-  { erros: 30, ms: 24 * 60 * 60 * 1000 } // 1 dia (só admin libera)
-];
-
-function lerTrava(){
-  try {
-    var t = JSON.parse(localStorage.getItem(CHAVE_TRAVA) || "{}");
-    return { erros: Number(t.erros) || 0, ate: Number(t.ate) || 0 };
-  } catch(e){ return { erros: 0, ate: 0 }; }
-}
-function gravarTrava(t){
-  try { localStorage.setItem(CHAVE_TRAVA, JSON.stringify(t)); } catch(e){}
-}
-function esperaRestante(){
-  var t = lerTrava();
-  return Math.max(0, t.ate - Date.now());
-}
-function textoEspera(ms){
-  var s = Math.ceil(ms / 1000);
-  if (s >= 3600) return Math.ceil(s / 3600) + " hora(s)";
-  if (s >= 60)   return Math.ceil(s / 60) + " minuto(s)";
-  return s + " segundo(s)";
-}
-/* quantos erros faltam para o próximo nível (para avisar antes) */
-function faltamParaProximaTrava(){
-  var e = lerTrava().erros;
-  for (var i = 0; i < NIVEIS_TRAVA.length; i++){
-    if (e < NIVEIS_TRAVA[i].erros) return NIVEIS_TRAVA[i].erros - e;
-  }
-  return null;
-}
-/* registra um erro de login e, se chegou num nível, arma a espera */
-function registrarErroLogin(){
-  var t = lerTrava();
-  t.erros = (t.erros || 0) + 1;
-  for (var i = 0; i < NIVEIS_TRAVA.length; i++){
-    if (t.erros >= NIVEIS_TRAVA[i].erros) t.ate = Date.now() + NIVEIS_TRAVA[i].ms;
-  }
-  gravarTrava(t);
-  return t;
-}
-function limparTrava(){ try { localStorage.removeItem(CHAVE_TRAVA); } catch(e){} }
-
-/* ---------- mensagens do login ---------- */
-var MSG_LOGIN_INVALIDO = "E-mail ou senha incorretos.";
-
-function mostrarTravaLogin(){
-  var el = document.getElementById("travaLogin");
-  var btn = document.getElementById("btnEntrar");
-  if (!el) return;
-  var restante = esperaRestante();
-  if (restante > 0){
-    el.textContent = "Muitas tentativas. Aguarde " + textoEspera(restante) + " para tentar de novo.";
-    el.hidden = false;
-    if (btn){ btn.disabled = true; btn.textContent = "Aguardar"; }
-    // libera sozinho quando o tempo termina
-    if (window.__SCP_TIMER_TRAVA) clearTimeout(window.__SCP_TIMER_TRAVA);
-    window.__SCP_TIMER_TRAVA = setTimeout(function(){
-      if (esperaRestante() > 0){ mostrarTravaLogin(); return; }
-      esconderTravaLogin();
-    }, Math.min(restante + 300, 60000));
-  } else if (lerTrava().erros > 0){
-    var e = lerTrava().erros;
-    if (e >= NIVEIS_TRAVA[NIVEIS_TRAVA.length - 1].erros){
-      el.textContent = "Acesso bloqueado por excesso de tentativas. Peça ao administrador para liberar.";
-      el.hidden = false;
-      if (btn){ btn.disabled = true; btn.textContent = "Bloqueado"; }
-    } else {
-      el.hidden = true;
-      if (btn){ btn.disabled = false; btn.textContent = "Entrar"; }
-    }
-  } else {
-    el.hidden = true;
-    if (btn){ btn.disabled = false; btn.textContent = "Entrar"; }
-  }
-}
-function esconderTravaLogin(){
-  var el = document.getElementById("travaLogin");
-  if (el){ el.hidden = true; el.textContent = ""; }
-  var btn = document.getElementById("btnEntrar");
-  if (btn){ btn.disabled = false; btn.textContent = "Entrar"; }
-}
-
-/* ============================================================
-   LIMPEZA DO APARELHO
-
-   O SCP não guarda dado nenhum no aparelho: a sessão vive só na
-   memória da aba (persistSession: false) e os dados vêm sempre do
-   Supabase. Esta função existe para varrer e apagar qualquer sobra
-   que uma versão antiga do app possa ter deixado no navegador.
-   ============================================================ */
-var CHAVES_DADOS_ANTIGAS = [
-  "apicavel_db_v1",        // versão local antiga (localStorage)
-  "apicavel_auth_v1",
-  "scp_sessao_v1",
-  "scp_sessao_aba"
-];
-function limparSobrasDoAparelho(){
-  try {
-    CHAVES_DADOS_ANTIGAS.forEach(function(k){
-      if (localStorage.getItem(k) !== null) localStorage.removeItem(k);
-      if (sessionStorage.getItem(k) !== null) sessionStorage.removeItem(k);
-    });
-  } catch(e){}
-}
 /* ---------- sessão e perfil ---------- */
 function sessaoAtual(){ return CLIENTE.auth.getSession(); }
 function entrar(email, senha){ return CLIENTE.auth.signInWithPassword({ email: email, password: senha }); }
-function sairNuvem(){ return CLIENTE.auth.signOut({ scope: 'local' }); }   // só esta aba
+function sairNuvem(){ return CLIENTE.auth.signOut(); }
 
 async function carregarPerfil(){
   var r = await CLIENTE.from("perfis")
     .select("nome,email,papel,ativo,precisa_trocar_senha,lancar_vendas,lancar_compras,ver_relatorios,gerenciar_cadastros,excluir_lancamentos,gerenciar_usuarios,conferir_nf,medir_estoque")
     .single();
-  if (r.error) throw new Error(MSG_LOGIN_INVALIDO);
-  if (r.data.ativo === false) throw new Error(MSG_LOGIN_INVALIDO);
+  if (r.error) throw new Error("Seu usuário não tem perfil no sistema. Peça ao administrador para liberar o acesso.");
+  if (r.data.ativo === false) throw new Error("Seu acesso está desativado. Fale com o administrador.");
   var u = await CLIENTE.auth.getUser();
   USUARIO = {
     id: u.data.user.id,
@@ -1118,7 +988,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.0.23";
+var VERSAO = "V 0.0.24";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -2555,7 +2425,7 @@ async function lerUmaNF(arq){
     }
     return { texto: texto, paginas: pdf.numPages };
   } catch(e){
-    console.warn("Leitura do PDF falhou:", e.message);   // sem o nome do arquivo
+    console.warn("Leitura do PDF falhou em " + arq.name + ":", e.message);
     return null;
   }
 }
@@ -4818,9 +4688,212 @@ function telaEstoque(host){
    ============================================================ */
 var FILTRO = { de:"", ate:"", posto:"" };
 
+/* ============================================================
+   RELATÓRIO: COMPARAR AS VENDAS COM A PLANILHA ATÉ 2026
+
+   Até 31/12/2026 o volume vem da planilha (histórico: data +
+   litros por posto, sem separar combustível). De 01/01/2027 em
+   diante o volume vem das vendas lançadas por combustível.
+
+   Aqui a pessoa compara os dois: total do mês, total do posto e
+   a evolução mês a mês num gráfico. É a mesma régua dos dois
+   lados — litros —, então a comparação é honesta.
+   ============================================================ */
+var COMP = { ano: 2027, posto: "" };
+
+function relComparacaoPlanilha(){
+  var c = document.getElementById("relCorpo");
+  var hoje = hojeISO();
+  var anoAtual = Number(hoje.slice(0, 4));
+
+  // histórico: só até 31/12/2026, como veio da planilha
+  var hist = DB.historico.filter(function(h){ return h.data <= "2026-12-31"; });
+
+  // vendas: só a partir de 01/01/2027
+  var vendas = DB.vendas.filter(function(v){ return String(v.data).slice(0,10) >= "2027-01-01"; });
+
+  var anosHist = {};
+  hist.forEach(function(h){ anosHist[h.data.slice(0,4)] = true; });
+  var listaAnos = Object.keys(anosHist).sort();
+  if (listaAnos.indexOf(String(anoAtual)) < 0) listaAnos.push(String(anoAtual));
+  listaAnos.sort();
+
+  function filtrarPosto(p1, p2){
+    if (!COMP.posto || COMP.posto === "Posto 1") { /* ok */ } else p1 = 0;
+    if (!COMP.posto || COMP.posto === "Posto 2") { /* ok */ } else p2 = 0;
+    return [p1, p2];
+  }
+
+  // --- totais por mês, dos dois lados ---
+  var mesHist = {}, mesVenda = {};
+  hist.forEach(function(h){
+    var ym = h.data.slice(0, 7);
+    var v = filtrarPosto(Number(h.p1) || 0, Number(h.p2) || 0);
+    if (!mesHist[ym]) mesHist[ym] = { p1:0, p2:0, dias:{} };
+    mesHist[ym].p1 += v[0];
+    mesHist[ym].p2 += v[1];
+    mesHist[ym].dias[h.data] = true;
+  });
+  vendas.forEach(function(v){
+    var ym = String(v.data).slice(0, 7);
+    var litros = Number(v.litros) || 0;
+    var ehP1 = String(v.posto).indexOf("1") > -1;
+    if (COMP.posto && v.posto !== COMP.posto) return;
+    if (!mesVenda[ym]) mesVenda[ym] = { p1:0, p2:0, dias:{}, porComb:{} };
+    if (ehP1) mesVenda[ym].p1 += litros; else mesVenda[ym].p2 += litros;
+    mesVenda[ym].dias[String(v.data).slice(0,10)] = true;
+    var nome = combNome(v.combustivel_id) || "—";
+    mesVenda[ym].porComb[nome] = (mesVenda[ym].porComb[nome] || 0) + litros;
+  });
+
+  var totHist = Object.keys(mesHist).reduce(function(s, k){ return s + mesHist[k].p1 + mesHist[k].p2; }, 0);
+  var totVenda = Object.keys(mesVenda).reduce(function(s, k){ return s + mesVenda[k].p1 + mesVenda[k].p2; }, 0);
+  var diasHist = hist.length;
+  var diasVenda = {};
+  vendas.forEach(function(v){ if (!COMP.posto || v.posto === COMP.posto) diasVenda[String(v.data).slice(0,10)] = true; });
+  var nDiasVenda = Object.keys(diasVenda).length;
+
+  var html = '';
+
+  /* ---------- cartões de comparação ---------- */
+  html += '<div class="kpis" style="margin-bottom:14px">' +
+    '<div class="card kpi"><span class="kpi-label">Planilha até 2026</span>' +
+      '<div class="kpi-valor">' + lit(totHist) + '</div>' +
+      '<div class="kpi-nota">' + n0(diasHist) + ' dia(s) · média ' +
+      lit(diasHist ? totHist / diasHist : 0) + '/dia</div></div>' +
+    '<div class="card kpi"><span class="kpi-label">Sistema a partir de 2027</span>' +
+      '<div class="kpi-valor">' + lit(totVenda) + '</div>' +
+      '<div class="kpi-nota">' + n0(nDiasVenda) + ' dia(s) · média ' +
+      lit(nDiasVenda ? totVenda / nDiasVenda : 0) + '/dia</div></div>' +
+    '<div class="card kpi"><span class="kpi-label">Diferença na média diária</span>' +
+      '<div class="kpi-valor">' + (function(){
+        var mh = diasHist ? totHist / diasHist : 0;
+        var mv = nDiasVenda ? totVenda / nDiasVenda : 0;
+        if (!mh || !mv) return "—";
+        var d = (mv / mh - 1) * 100;
+        return (d >= 0 ? "+" : "") + n1(d) + "%";
+      })() + '</div>' +
+      '<div class="kpi-nota">' + (nDiasVenda ? "sistema comparado à planilha" : "lance as vendas de 2027 para comparar") + '</div></div>' +
+    '</div>';
+
+  /* ---------- aviso quando ainda não há 2027 ---------- */
+  if (!nDiasVenda){
+    html += '<div class="aviso-lista" style="background:#eff6ff;border-color:#bfdbfe;color:#1e3a8a">' +
+      'Ainda não há venda lançada a partir de 01/01/2027. O histórico já serve de base: ' +
+      'a média da planilha é de <strong>' + lit(diasHist ? totHist / diasHist : 0) +
+      ' por dia</strong>. Assim que você lançar as vendas de 2027 (em Vendas, por combustível), ' +
+      'a comparação abaixo se completa sozinha.</div>';
+  }
+
+  /* ---------- gráfico: evolução mês a mês, os dois lados ---------- */
+  var todosMeses = {};
+  Object.keys(mesHist).forEach(function(k){ todosMeses[k] = true; });
+  Object.keys(mesVenda).forEach(function(k){ todosMeses[k] = true; });
+  var chaves = Object.keys(todosMeses).sort();
+
+  var serieHist = chaves.map(function(k){ return mesHist[k] ? Math.round(mesHist[k].p1 + mesHist[k].p2) : 0; });
+  var serieVenda = chaves.map(function(k){ return mesVenda[k] ? Math.round(mesVenda[k].p1 + mesVenda[k].p2) : 0; });
+  var temVenda = serieVenda.some(function(v){ return v > 0; });
+
+  html += '<div class="card grafico-card" style="margin-bottom:14px">' +
+    '<h3>Evolução do volume: planilha × sistema</h3>' +
+    '<p class="sub">Litros por mês. A linha da planilha vai até dez/2026; ' +
+    'a do sistema começa em jan/2027 — juntas, uma continua a outra.</p>' +
+    '<div id="c-evolucao"></div></div>';
+
+  /* ---------- gráfico de barras por ano ---------- */
+  html += '<div class="card grafico-card" style="margin-bottom:14px">' +
+    '<h3>Total por ano</h3><p class="sub">Litros somados em cada ano</p>' +
+    '<div id="c-anos"></div></div>';
+
+  /* ---------- tabela mês a mês ---------- */
+  html += '<div class="card tabela-card"><div class="tabela-topo">' +
+    '<strong style="font-size:13px">Mês a mês</strong>' +
+    '<span class="sub" style="font-size:11.5px">planilha até 2026 · sistema a partir de 2027</span></div>' +
+    '<div class="tabela-wrap"><table><thead><tr>' +
+    '<th>Mês</th><th class="num">Posto 1 (L)</th><th class="num">Posto 2 (L)</th>' +
+    '<th class="num">Total (L)</th><th class="num">Média/dia</th><th>Origem</th>' +
+    '</tr></thead><tbody>';
+
+  chaves.slice().reverse().forEach(function(k){
+    var h2 = mesHist[k], v2 = mesVenda[k];
+    var p1 = h2 ? h2.p1 : (v2 ? v2.p1 : 0);
+    var p2 = h2 ? h2.p2 : (v2 ? v2.p2 : 0);
+    var total = p1 + p2;
+    var nDias = h2 ? Object.keys(h2.dias).length : (v2 ? Object.keys(v2.dias).length : 0);
+    var origem = h2 ? '<span class="tag tag-amarela">planilha</span>'
+                    : '<span class="tag tag-verde">sistema</span>';
+    html += '<tr><td class="negrito">' + esc(mesCurto(k)) + '</td>' +
+      '<td class="num">' + n0(p1) + '</td>' +
+      '<td class="num">' + n0(p2) + '</td>' +
+      '<td class="num negrito">' + n0(total) + '</td>' +
+      '<td class="num">' + n0(nDias ? total / nDias : 0) + '</td>' +
+      '<td>' + origem + '</td></tr>';
+  });
+
+  html += '</tbody></table></div></div>';
+
+  /* ---------- quando houver 2027, mostrar por combustível ---------- */
+  var combs = {};
+  Object.keys(mesVenda).forEach(function(k){
+    Object.keys(mesVenda[k].porComb).forEach(function(nome){
+      combs[nome] = (combs[nome] || 0) + mesVenda[k].porComb[nome];
+    });
+  });
+  var listaCombs = Object.keys(combs).sort(function(a, b){ return combs[b] - combs[a]; });
+  if (listaCombs.length){
+    html += '<div class="card tabela-card" style="margin-top:14px"><div class="tabela-topo">' +
+      '<strong style="font-size:13px">A partir de 2027: por combustível</strong>' +
+      '<span class="sub" style="font-size:11.5px">o que a planilha não tinha</span></div>' +
+      '<div class="tabela-wrap"><table><thead><tr><th>Combustível</th>' +
+      '<th class="num">Litros</th><th class="num">% do volume</th></tr></thead><tbody>' +
+      listaCombs.map(function(nome){
+        var pctv = totVenda > 0 ? combs[nome] / totVenda * 100 : 0;
+        return '<tr><td class="negrito">' + esc(nome) + '</td>' +
+          '<td class="num">' + n2(combs[nome]) + '</td>' +
+          '<td class="num">' + pct(pctv) + '</td></tr>';
+      }).join("") +
+      '</tbody></table></div></div>';
+  }
+
+  c.innerHTML = html;
+
+  /* ---------- desenhar os gráficos ---------- */
+  if (temVenda){
+    graficoLinhas(document.getElementById("c-evolucao"), chaves.map(mesCurto), [
+      { nome:"Planilha", cor:"#1f6fb2", valores: serieHist },
+      { nome:"Sistema",  cor:"#1a7f4b", valores: serieVenda }
+    ]);
+  } else {
+    graficoArea(document.getElementById("c-evolucao"), chaves.map(mesCurto), serieHist, "#1f6fb2");
+  }
+
+  // total por ano
+  var porAno = {};
+  chaves.forEach(function(k){
+    var a = k.slice(0, 4);
+    if (!porAno[a]) porAno[a] = 0;
+    porAno[a] += (mesHist[k] ? mesHist[k].p1 + mesHist[k].p2 : 0) +
+                 (mesVenda[k] ? mesVenda[k].p1 + mesVenda[k].p2 : 0);
+  });
+  var anos = Object.keys(porAno).sort();
+  graficoBarras(document.getElementById("c-anos"),
+    anos.map(function(a){ return a; }),
+    [{ nome:"Litros", cor:"#0f172a", valores: anos.map(function(a){ return Math.round(porAno[a]); }) }]);
+}
+
+var REL_VISAO = "geral";   // geral | comparacao
+
 function telaRelatorios(host){
   var html = '<div class="cabecalho"><div><h2 class="titulo">Relatórios gerenciais</h2>' +
-    '<p class="sub">Vendas, compras e margem por período, posto e combustível</p></div></div>';
+    '<p class="sub">Vendas, compras e margem — e a comparação com a planilha até 2026</p></div></div>';
+
+  // escolha da visão
+  html += '<div class="abas" style="margin-bottom:12px">' +
+    '<button data-rel="geral" class="' + (REL_VISAO === "geral" ? "ativo" : "") + '">Relatório geral</button>' +
+    '<button data-rel="comparacao" class="' + (REL_VISAO === "comparacao" ? "ativo" : "") + '">' +
+      'Comparar com a planilha até 2026</button>' +
+    '</div>';
 
   html += '<div class="card" style="margin-bottom:14px"><div class="form-linha">' +
     '<div class="campo"><label>De</label><input type="date" id="fDe" value="' + FILTRO.de + '"></div>' +
@@ -4833,6 +4906,12 @@ function telaRelatorios(host){
 
   html += '<div id="relCorpo"></div>';
   host.innerHTML = html;
+
+  Array.prototype.forEach.call(document.querySelectorAll("[data-rel]"), function(botao){
+    botao.onclick = function(){ REL_VISAO = botao.getAttribute("data-rel"); ir("relatorios"); };
+  });
+
+  if (REL_VISAO === "comparacao"){ relComparacaoPlanilha(); return; }
 
   document.getElementById("fDe").onchange = function(e){ FILTRO.de = e.target.value; ir("relatorios"); };
   document.getElementById("fAte").onchange = function(e){ FILTRO.ate = e.target.value; ir("relatorios"); };
@@ -5503,7 +5582,15 @@ function vendasDaPlanilha(buffer){
    opção será retirada nas próximas versões, quando o sistema tiver
    os dados próprios. Por isso ela avisa que é temporária.
    ============================================================ */
-var IMP_PLAN = { dias: [], resumo: [], arquivo: null, existentes: {} };
+var IMP_PLAN = { dias: [], resumo: [], arquivo: null, existentes: {},
+  histExistentes: {}, arquivoLido: null };
+
+/* A planilha até 2026 só tem VOLUME TOTAL por data e posto (não diz
+   se foi gasolina, etanol ou diesel). Então ela vai para
+   historico_diario, que é a tabela certa: data + litros de cada
+   posto. A partir de 01/01/2027 o controle passa a ser por
+   combustível, em `vendas`, e o histórico serve de comparação. */
+var CORTE_HISTORICO = "2026-12-31";
 
 function cadImportarPlanilha(){
   var c = document.getElementById("corpoCad");
@@ -5540,6 +5627,15 @@ function cadImportarPlanilha(){
   };
 }
 
+/* ---- o que já existe em historico_diario, para não duplicar ---- */
+function mapaDeHistoricoExistente(){
+  var m = {};
+  DB.historico.forEach(function(h){
+    m[String(h.data).slice(0, 10)] = { p1: Number(h.p1) || 0, p2: Number(h.p2) || 0 };
+  });
+  return m;
+}
+
 /* ---- confere o que já existe no sistema, para não duplicar ---- */
 function mapaDeVendasExistentes(){
   var m = {};
@@ -5569,7 +5665,9 @@ async function lerPlanilhaDeVendas(arq){
     IMP_PLAN.dias = r.dias;
     IMP_PLAN.resumo = r.resumo;
     IMP_PLAN.arquivo = arq.name;
+    IMP_PLAN.arquivoLido = arq;
     IMP_PLAN.existentes = mapaDeVendasExistentes();
+    IMP_PLAN.histExistentes = mapaDeHistoricoExistente();
 
     desenharPreviaPlanilha();
   } catch(e){
@@ -5584,21 +5682,23 @@ function desenharPreviaPlanilha(){
   var alvo = document.getElementById("resultadoPlanilha");
   var dias = IMP_PLAN.dias;
 
-  // só de set/2023 para cá: antes disso o sistema nem existia e
-  // o histórico oficial começa nessa data
-  var corte = "2023-09-01";
-  var uteis = dias.filter(function(d){ return d.data >= corte && (d.p1 + d.p2) > 0; });
+  /* Só até 31/12/2026: de 01/01/2027 em diante o controle é por
+     combustível, lançado no sistema (ou importado por outra via,
+     quando existir). A planilha nunca sobrescreve 2027. */
+  var uteis = dias.filter(function(d){
+    return d.data <= CORTE_HISTORICO && (d.p1 + d.p2) > 0;
+  });
+  var foraDoCorte = dias.filter(function(d){
+    return d.data > CORTE_HISTORICO && (d.p1 + d.p2) > 0;
+  });
+
   var total = uteis.reduce(function(s, d){ return s + d.p1 + d.p2; }, 0);
   var totalP1 = uteis.reduce(function(s, d){ return s + d.p1; }, 0);
   var totalP2 = uteis.reduce(function(s, d){ return s + d.p2; }, 0);
 
-  // combustível padrão: usa o primeiro de venda se existir
-  var combos = DB.combustiveis || [];
-  var inicialComb = combos.length ? combos[0].id : "";
-
-  var jaTem = 0;
+  var jaTem = 0, novos = 0;
   uteis.forEach(function(d){
-    if (IMP_PLAN.existentes[d.data + "|Posto 1"] || IMP_PLAN.existentes[d.data + "|Posto 2"]) jaTem++;
+    if (IMP_PLAN.histExistentes[d.data]) jaTem++; else novos++;
   });
 
   var html = '';
@@ -5606,207 +5706,162 @@ function desenharPreviaPlanilha(){
   html += '<div class="kpis" style="margin-bottom:12px">' +
     '<div class="card kpi"><span class="kpi-label">Dias na planilha</span>' +
       '<div class="kpi-valor">' + n0(uteis.length) + '</div>' +
-      '<div class="kpi-nota">' + esc(uteis.length ? uteis[0].data : "—") + ' a ' +
-      esc(uteis.length ? uteis[uteis.length - 1].data : "—") + '</div></div>' +
-    '<div class="card kpi"><span class="kpi-label">Litros a importar</span>' +
+      '<div class="kpi-nota">' + esc(uteis.length ? uteis[0].data.split("-").reverse().join("/") : "—") +
+      ' a ' + esc(uteis.length ? uteis[uteis.length - 1].data.split("-").reverse().join("/") : "—") + '</div></div>' +
+    '<div class="card kpi"><span class="kpi-label">Litros até 31/12/2026</span>' +
       '<div class="kpi-valor">' + lit(total) + '</div>' +
       '<div class="kpi-nota">Posto 1: ' + lit(totalP1) + '</div></div>' +
     '<div class="card kpi"><span class="kpi-label">Posto 2</span>' +
       '<div class="kpi-valor">' + lit(totalP2) + '</div>' +
-      '<div class="kpi-nota">' + n0(jaTem) + ' dia(s) já têm lançamento</div></div>' +
+      '<div class="kpi-nota">' + n0(novos) + ' dia(s) novo(s) · ' + n0(jaTem) + ' já no sistema</div></div>' +
     '</div>';
 
-  if (!combos.length){
-    html += '<div class="aviso-lista" style="background:#fef2f2;border-color:#fecaca;color:#991b1b">' +
-      'Nenhum combustível cadastrado. Cadastre pelo menos um em Cadastros → Combustíveis ' +
-      'antes de importar: toda venda precisa de um combustível.</div>';
-    alvo.innerHTML = html;
-    return;
-  }
-
-  var precos = {};
-  combos.forEach(function(c){ precos[c.id] = precoVigenteTela(c.id); });
-
-  html += '<div class="card" style="padding:14px;margin-bottom:12px">' +
-    '<h3 style="font-size:13px;margin-bottom:4px">2. Dizer o combustível e o preço</h3>' +
-    '<p class="sub" style="margin-bottom:10px">A planilha só tem litros — não diz se foi gasolina, ' +
-    'etanol ou diesel, nem o preço. Escolha o combustível e o preço por litro que valem para ' +
-    'esses dias. O <strong>volume</strong> de cada dia vem da planilha; o valor em reais é ' +
-    'calculado com esse preço.</p>' +
-    '<div class="form-linha">' +
-      '<div class="campo"><label>Combustível</label><select id="plComb">' +
-        combos.map(function(c){
-          return '<option value="' + esc(c.id) + '">' + esc(c.nome) + '</option>';
-        }).join("") + '</select></div>' +
-      '<div class="campo"><label>Preço por litro (R$)</label>' +
-        '<input id="plPreco" inputmode="decimal" value="' +
-        (precos[inicialComb] ? String(precos[inicialComb]).replace(".", ",") : "") + '" placeholder="0,00"></div>' +
-      '<div class="campo"><label>Forma de pagamento</label><select id="plPag">' +
-        '<option value="">(não informar)</option>' +
-        (DB.formas || []).map(function(f){
-          return '<option value="' + esc(f.nome) + '">' + esc(f.nome) + '</option>';
-        }).join("") + '</select></div>' +
-    '</div>' +
-    '<p class="sub" style="margin:8px 0 0;font-size:11.5px">Sem preço a venda entra com volume e ' +
-    'valor zero — depois você ajusta. Com preço, cada dia vira duas vendas (Posto 1 e Posto 2) ' +
-    'com o valor calculado.</p>' +
+  // explicação do modelo, para não confundir volume total com por combustível
+  html += '<div class="card" style="padding:14px;margin-bottom:12px;border:1px solid #bfdbfe;background:#eff6ff">' +
+    '<h3 style="font-size:13px;margin:0 0 6px;color:#1e40af">Como esses dados ficam guardados</h3>' +
+    '<p class="sub" style="margin:0;color:#1e3a8a">A planilha só tem o <strong>volume total do dia</strong> em cada posto — ' +
+    'ela não diz se foi gasolina, etanol ou diesel. Por isso ela entra no <strong>histórico de volume</strong>, ' +
+    'data por data e posto por posto, e serve de <strong>base de comparação</strong>. ' +
+    'A partir de <strong>01/01/2027</strong> o sistema passa a controlar por combustível, e essas vendas ' +
+    'você lança em Vendas (ou entram pela importação, quando existir). ' +
+    'A planilha <strong>não sobrescreve 2027</strong>.</p>' +
+    (foraDoCorte.length ?
+      '<p class="sub" style="margin:8px 0 0;color:#92400e"><strong>' + n0(foraDoCorte.length) +
+      ' dia(s) da planilha são de 2027 e serão ignorados</strong> — desses em diante o controle é por combustível.</p>'
+      : '') +
   '</div>';
 
-  // amostra dos últimos dias, para conferir antes
+  // amostra dos últimos dias
   var ultimos = uteis.slice(-6).reverse();
   html += '<div class="card tabela-card" style="margin-bottom:12px">' +
-    '<div style="padding:12px 14px 0"><h3 style="font-size:13px;margin:0 0 2px">3. Conferir e importar</h3>' +
-    '<p class="sub" style="margin:0 0 8px">Últimos dias da planilha. Se algum número estiver ' +
-    'estranho, não importe: confira a planilha primeiro.</p></div>' +
+    '<div style="padding:12px 14px 0"><h3 style="font-size:13px;margin:0 0 2px">Conferir antes de importar</h3>' +
+    '<p class="sub" style="margin:0 0 8px">Últimos dias da planilha. Se algum número estiver estranho, ' +
+    'confira o arquivo antes de importar.</p></div>' +
     '<div class="tabela-wrap"><table><thead><tr>' +
       '<th>Data</th><th class="num">Posto 1 (L)</th><th class="num">Posto 2 (L)</th>' +
       '<th class="num">Total (L)</th><th>Situação</th></tr></thead><tbody>' +
     ultimos.map(function(d){
-      var tem = IMP_PLAN.existentes[d.data + "|Posto 1"] || IMP_PLAN.existentes[d.data + "|Posto 2"];
+      var tem = IMP_PLAN.histExistentes[d.data];
+      var situacao;
+      if (!tem) situacao = '<span class="tag tag-verde">vai entrar</span>';
+      else if (Math.abs(tem.p1 - d.p1) < 0.01 && Math.abs(tem.p2 - d.p2) < 0.01)
+        situacao = '<span class="tag tag-amarela">já está igual</span>';
+      else situacao = '<span class="tag tag-azul">vai ser corrigido</span>';
       return '<tr><td class="negrito">' + esc(d.data.split("-").reverse().join("/")) + '</td>' +
         '<td class="num">' + n0(d.p1) + '</td>' +
         '<td class="num">' + n0(d.p2) + '</td>' +
         '<td class="num negrito">' + n0(d.p1 + d.p2) + '</td>' +
-        '<td>' + (tem ? '<span class="tag tag-amarela">já lançado</span>'
-                      : '<span class="tag tag-verde">vai entrar</span>') + '</td></tr>';
+        '<td>' + situacao + '</td></tr>';
     }).join("") +
     '</tbody></table></div></div>';
 
   html += '<div class="card" style="padding:14px">' +
     '<h3 style="font-size:13px;margin-bottom:6px">Antes de importar</h3>' +
     '<ul class="sub" style="margin:0 0 12px 18px;font-size:12px;line-height:1.7">' +
-      '<li>Entram <strong>' + n0(uteis.length) + ' dia(s)</strong> · ' + lit(total) + ' no total</li>' +
-      '<li>Dias que já têm lançamento <strong>não são duplicados</strong> — eles são pulados</li>' +
-      '<li>Dá para desfazer: Cadastros → Zerar → <strong>Zerar compras e vendas</strong></li>' +
+      '<li>Entram <strong>' + n0(uteis.length) + ' dia(s)</strong> · ' + lit(total) + '</li>' +
+      '<li>Dia que já existe com o <strong>mesmo valor é pulado</strong>; com valor diferente é <strong>corrigido</strong></li>' +
+      '<li>Nada de 2027 é tocado</li>' +
+      '<li>Dá para desfazer: Cadastros → Zerar → <strong>Zerar histórico</strong></li>' +
     '</ul>' +
     '<div class="acoes-form">' +
-      '<button class="btn" id="btnImportarPlanilha">Importar vendas da planilha</button>' +
+      '<button class="btn" id="btnImportarPlanilha">Importar volume até 2026</button>' +
     '</div>' +
     '<p class="sub" id="progPlanilha" style="margin:10px 0 0;font-size:12px"></p>' +
   '</div>';
 
   alvo.innerHTML = html;
-
-  function atualizarPrecoPlanilha(){
-    var formaNome = document.getElementById("plPag").value;
-    var forma = (DB.formas || []).filter(function(f){ return f.nome === formaNome; })[0];
-    var p = precoDoCadastroSalvo(document.getElementById("plComb").value, forma ? forma.id : null);
-    if (!p) p = precos[document.getElementById("plComb").value] || 0;
-    document.getElementById("plPreco").value = p ? String(p).replace(".", ",") : "";
-  }
-  document.getElementById("plComb").onchange = atualizarPrecoPlanilha;
-  document.getElementById("plPag").onchange = atualizarPrecoPlanilha;
-
   document.getElementById("btnImportarPlanilha").onclick = importarVendasDaPlanilha;
 }
 
-/* Preço do combustível já cadastrado em Cadastros → Preços.
-   Usa a mesma regra da tela de vendas: o preço do par
-   (combustível + forma de pagamento) vence o preço padrão do
-   combustível. Serve só para já vir preenchido — o dono pode
-   trocar o valor antes de importar. */
-function precoDoCadastroSalvo(combId, formaId){
-  var lista = (DB.precos || []);
-  var exato = lista.filter(function(p){
-    return p.combustivel_id === combId && formaId && p.forma_pagamento_id === formaId;
-  })[0];
-  if (exato) return Number(exato.preco_litro) || 0;
-  var padrao = lista.filter(function(p){
-    return p.combustivel_id === combId && !p.forma_pagamento_id;
-  })[0];
-  return padrao ? (Number(padrao.preco_litro) || 0) : 0;
-}
-
-function precoVigenteTela(combId){
-  return precoDoCadastroSalvo(combId, null);
-}
-
-/* ---- grava as vendas ---- */
+/* ---- grava o volume no histórico (data + litros por posto) ---- */
 async function importarVendasDaPlanilha(){
   var btn = document.getElementById("btnImportarPlanilha");
   var prog = document.getElementById("progPlanilha");
-  var combId = document.getElementById("plComb").value;
-  var preco = toNum(document.getElementById("plPreco").value);
-  var pag = document.getElementById("plPag").value;
 
-  if (!combId){ alert("Escolha o combustível."); return; }
-
-  var corte = "2023-09-01";
   var uteis = IMP_PLAN.dias.filter(function(d){
-    return d.data >= corte && (d.p1 + d.p2) > 0;
+    return d.data <= CORTE_HISTORICO && (d.p1 + d.p2) > 0;
   });
 
-  // monta os registros, pulando dia/posto que já existe
+  // o que precisa gravar: dia novo, ou dia que já existe com valor
+  // diferente (correção). Dia igual é pulado.
   var registros = [];
-  var pulados = 0;
+  var iguais = 0;
   uteis.forEach(function(d){
-    [["Posto 1", d.p1], ["Posto 2", d.p2]].forEach(function(par){
-      var litros = Number(par[1]) || 0;
-      if (litros <= 0) return;
-      if (IMP_PLAN.existentes[d.data + "|" + par[0]]){ pulados++; return; }
-      registros.push({
-        data: d.data,
-        posto: par[0],
-        combustivel_id: combId,
-        litros: Math.round(litros * 1000) / 1000,
-        preco_litro: preco || 0.01,
-        valor_total: Math.round(litros * (preco || 0.01) * 100) / 100,
-        forma_pagamento: pag || null,
-        observacao: "Importado da planilha " + (IMP_PLAN.arquivo || "")
-      });
+    var atual = IMP_PLAN.histExistentes[d.data];
+    if (atual &&
+        Math.abs(atual.p1 - d.p1) < 0.01 &&
+        Math.abs(atual.p2 - d.p2) < 0.01){ iguais++; return; }
+    registros.push({
+      data: d.data,
+      p1: Math.round(d.p1 * 100) / 100,
+      p2: Math.round(d.p2 * 100) / 100
     });
   });
 
   if (!registros.length){
-    alert("Nada a importar: todos os dias da planilha já estão lançados no sistema.");
+    alert("Nada a fazer: o histórico já está igual à planilha nos " +
+      n0(uteis.length) + " dias do período.");
     return;
   }
 
-  var ok = confirm("Importar " + n0(registros.length) + " lançamento(s) de venda" +
-    (pulados ? " (" + n0(pulados) + " pulado(s) por já existirem)" : "") +
-    "?\n\nTotal de litros: " + lit(registros.reduce(function(s, r){ return s + r.litros; }, 0)) +
+  var totalGravar = registros.reduce(function(s, r){ return s + r.p1 + r.p2; }, 0);
+  var ok = confirm("Gravar o volume de " + n0(registros.length) + " dia(s) no histórico" +
+    (iguais ? " (" + n0(iguais) + " já estão iguais e serão pulados)" : "") +
+    "?\n\nLitros nesses dias: " + lit(totalGravar) +
+    "\n\nIsso NÃO cria venda por combustível — é a base de comparação até 2026." +
     "\n\nDá para desfazer em Cadastros → Zerar.");
   if (!ok) return;
 
   btn.disabled = true;
-  btn.textContent = "Importando…";
+  btn.textContent = "Gravando…";
 
   var enviados = 0, falhas = 0, primeiroErro = "";
   var LOTE = 200;
 
   for (var i = 0; i < registros.length; i += LOTE){
     var pedaco = registros.slice(i, i + LOTE);
-    if (prog) prog.textContent = "Enviando " + n0(Math.min(i + LOTE, registros.length)) +
+    if (prog) prog.textContent = "Gravando " + n0(Math.min(i + LOTE, registros.length)) +
       " de " + n0(registros.length) + "…";
 
-    var r = await inserir("vendas", pedaco);
+    /* upsert pela data: historico_diario tem `data` como chave
+       primária, então o on conflict atualiza o dia que já existe. */
+    var r = await gravarHistorico(pedaco);
     if (r.ok){
       enviados += pedaco.length;
     } else {
-      // se o lote inteiro falhar, tenta um a um para não perder tudo
       for (var j = 0; j < pedaco.length; j++){
-        var r1 = await inserir("vendas", pedaco[j]);
+        var r1 = await gravarHistorico([pedaco[j]]);
         if (r1.ok) enviados++;
-        else { falhas++; if (!primeiroErro) primeiroErro = r1.erro || r.error || ""; }
+        else { falhas++; if (!primeiroErro) primeiroErro = r1.erro || r.erro || ""; }
       }
     }
   }
 
   await recarregar();
 
-  if (prog) prog.textContent = "Pronto: " + n0(enviados) + " lançamento(s) gravado(s)" +
+  if (prog) prog.textContent = "Pronto: " + n0(enviados) + " dia(s) gravado(s)" +
     (falhas ? " · " + n0(falhas) + " falha(s)" : "") + ".";
 
   btn.disabled = false;
-  btn.textContent = "Importar vendas da planilha";
+  btn.textContent = "Importar volume até 2026";
 
   if (falhas){
-    alert("Importados " + n0(enviados) + " lançamento(s).\n" +
+    alert("Gravados " + n0(enviados) + " dia(s).\n" +
       n0(falhas) + " falharam.\n\nPrimeiro erro do banco:\n" + primeiroErro);
   } else {
-    flash(n0(enviados) + " venda(s) importada(s) da planilha · " + lit(
-      registros.reduce(function(s, r){ return s + r.litros; }, 0)));
+    flash(n0(enviados) + " dia(s) gravados no histórico · " + lit(totalGravar));
   }
+}
+
+/* Grava no historico_diario, atualizando o dia se já existir.
+   A tabela tem `data` como chave primária, então o upsert usa a data. */
+async function gravarHistorico(lista){
+  if (!window.CLIENTE) return { ok:false, erro:"Sem conexão com o banco." };
+  var r = await CLIENTE
+    .from("historico_diario")
+    .upsert(lista, { onConflict: "data" });
+  if (r.error) return { ok:false, erro: r.error.message };
+  return { ok:true, dados: r.data };
 }
 
 /* ============================================================
@@ -6927,10 +6982,6 @@ function cadUsuarios(){
     ev.preventDefault();
     var f = ev.target;
     var btn = f.querySelector('button[type=submit]');
-    if (f.senha.value.length < 8){
-      alert("A senha inicial precisa ter pelo menos 8 caracteres.");
-      return;
-    }
     btn.disabled = true; btn.textContent = "Criando…";
     var r = await chamarFuncaoUsuarios({
       acao: "criar",
@@ -7148,20 +7199,17 @@ function cadBackup(){
   if (bts) bts.onclick = function(){
     var atual = prompt("Digite a sua senha atual:");
     if (!atual) return;
-    var nova = prompt("Digite a nova senha (mínimo 8 caracteres):");
-    if (!nova || nova.length < 8){ alert("A senha precisa ter pelo menos 8 caracteres."); return; }
+    var nova = prompt("Digite a nova senha (mínimo 6 caracteres):");
+    if (!nova || nova.length < 6){ alert("A senha precisa ter pelo menos 6 caracteres."); return; }
     var conf = prompt("Repita a nova senha:");
     if (conf !== nova){ alert("As senhas não conferem. Nada foi alterado."); return; }
-    if (nova === atual){ alert("A nova senha precisa ser diferente da atual."); return; }
 
     bts.disabled = true; bts.textContent = "Alterando…";
     (async function(){
-      // confere a senha atual antes de trocar (num cliente separado, para
-      // não derrubar a sessão desta aba)
-      var conferidor = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
-        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+      // confere a senha atual antes de trocar
+      var re = await CLIENTE.auth.signInWithPassword({
+        email: USUARIO.email, password: atual
       });
-      var re = await conferidor.auth.signInWithPassword({ email: USUARIO.email, password: atual });
       if (re.error){
         alert("Senha atual incorreta. Nada foi alterado.");
         bts.disabled = false; bts.textContent = "Trocar minha senha";
@@ -7170,10 +7218,7 @@ function cadBackup(){
       var r = await trocarMinhaSenha(nova);
       bts.disabled = false; bts.textContent = "Trocar minha senha";
       if (!r.ok){ alert("Não foi possível alterar:\n\n" + r.erro); return; }
-      // a troca derruba as OUTRAS sessões (outros aparelhos), mantendo esta
-      try { await CLIENTE.auth.signOut({ scope: 'others' }); } catch(e){}
-      try { await conferidor.auth.signOut({ scope: 'local' }); } catch(e){}
-      alert("Senha alterada. Os outros aparelhos onde você estava conectado foram desconectados.");
+      alert("Senha alterada. Use a nova senha no próximo acesso.");
     })();
   };
 
@@ -7340,7 +7385,6 @@ function mostrarApp(){
 
 async function iniciar(){
   document.getElementById("versaoLogin").textContent = VERSAO;
-  limparSobrasDoAparelho();   // nada de dado velho no navegador
 
   if (!nuvemOK()){
     document.getElementById("erroLogin").textContent =
@@ -7355,58 +7399,26 @@ async function iniciar(){
     var erro = document.getElementById("erroLogin");
     var btn = document.getElementById("btnEntrar");
     erro.hidden = true;
-
-    // 1) está travado por excesso de erros?
-    var restante = esperaRestante();
-    if (restante > 0){ mostrarTravaLogin(); return; }
-
     btn.disabled = true;
     btn.textContent = "Entrando…";
     try {
       var r = await entrar(document.getElementById("emailLogin").value.trim(), document.getElementById("senhaLogin").value);
       if (r.error){
-        // 2) erro ÚNICO: a mesma frase para e-mail que não existe,
-        //    senha errada, usuário sem perfil. Nunca dizer qual foi.
-        registrarErroLogin();
-        var falta = faltamParaProximaTrava();
-        erro.textContent = MSG_LOGIN_INVALIDO;
+        erro.textContent = "E-mail ou senha incorretos.";
         erro.hidden = false;
-        if (falta !== null && falta <= 2){
-          erro.textContent = MSG_LOGIN_INVALIDO + " (mais " + falta + " tentativa(s) e o acesso é bloqueado por um tempo.)";
-        }
-        document.getElementById("senhaLogin").value = "";
-        mostrarTravaLogin();
-        // se a trava armou agora, o botão já está desabilitado: não religar
-        if (esperaRestante() > 0) return;
         btn.disabled = false; btn.textContent = "Entrar";
         return;
       }
-      // entrou: zera a trava
-      limparTrava();
-      esconderTravaLogin();
       await abrirSistema();
     } catch(e){
-      // falha de rede/servidor também não revela nada
-      erro.textContent = "Não foi possível entrar agora. Verifique a conexão e tente de novo.";
+      erro.textContent = e.message;
       erro.hidden = false;
       btn.disabled = false; btn.textContent = "Entrar";
     }
   };
 
-  // mostrar / esconder a senha digitada
-  var verSenha = document.getElementById("btnVerSenha");
-  if (verSenha) verSenha.onclick = function(){
-    var c = document.getElementById("senhaLogin");
-    var mostrando = c.type === "text";
-    c.type = mostrando ? "password" : "text";
-    verSenha.textContent = mostrando ? "Ver" : "Ocultar";
-  };
-
   document.getElementById("btnSair").onclick = sair;
   document.getElementById("btnSairMobile").onclick = sair;
-
-  // mostra na hora se este aparelho está travado por tentativas erradas
-  mostrarTravaLogin();
 
   var bi1 = document.getElementById("btnInstalarLateral");
   var bi2 = document.getElementById("btnInstalarMobile");
@@ -7491,9 +7503,7 @@ async function abrirSistema(){
   } catch(e){
     document.getElementById("formLogin").hidden = false;
     var erro = document.getElementById("erroLogin");
-    // qualquer falha na entrada usa a MESMA frase: não se revela se
-    // o e-mail existe, se falta perfil ou se o acesso está desativado
-    erro.textContent = MSG_LOGIN_INVALIDO;
+    erro.textContent = e.message;
     erro.hidden = false;
     await sairNuvem();
   } finally {
@@ -7541,13 +7551,8 @@ function mostrarTrocaObrigatoria(){
     if (f.nova.value !== f.conf.value){
       erro.textContent = "As duas senhas não conferem."; erro.hidden = false; return;
     }
-    // não deixa repetir a senha provisória que o administrador entregou
-    var PROVISORIAS = ["123456", "postos27"];
-    if (PROVISORIAS.indexOf(f.nova.value) !== -1){
+    if (f.nova.value === "postos27"){
       erro.textContent = "Escolha uma senha diferente da senha de primeiro acesso."; erro.hidden = false; return;
-    }
-    if (f.nova.value.length < 8){
-      erro.textContent = "A senha precisa ter pelo menos 8 caracteres."; erro.hidden = false; return;
     }
 
     btn.disabled = true; btn.textContent = "Salvando…";
@@ -7743,8 +7748,7 @@ function ligarDetectoresAtividade(){
 
 function sair(){
   desarmarBloqueio();
-  try { sairNuvem(); } catch(e){}
-  try { limparSobrasDoAparelho(); } catch(e){}
+  sairNuvem();
   USUARIO = null;
   DB = null;
   document.getElementById("telaApp").hidden = true;
