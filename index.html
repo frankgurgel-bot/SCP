@@ -7170,10 +7170,8 @@ function cadBackup(){
       var r = await trocarMinhaSenha(nova);
       bts.disabled = false; bts.textContent = "Trocar minha senha";
       if (!r.ok){ alert("Não foi possível alterar:\n\n" + r.erro); return; }
-      // a troca derruba as outras sessões abertas em outros aparelhos
-      try {
-        await conferidor.auth.signOut({ scope: 'others' });
-      } catch(e){}
+      // a troca derruba as OUTRAS sessões (outros aparelhos), mantendo esta
+      try { await CLIENTE.auth.signOut({ scope: 'others' }); } catch(e){}
       try { await conferidor.auth.signOut({ scope: 'local' }); } catch(e){}
       alert("Senha alterada. Os outros aparelhos onde você estava conectado foram desconectados.");
     })();
