@@ -242,7 +242,7 @@ tbody tr:hover{background:#f8fafc}
 
     <button class="btn sec" id="btnInstalarLogin" style="width:100%;margin-top:2px">Instalar App</button>
     <p class="dica-login" id="dicaInstalarLogin" hidden style="text-align:center;margin-top:8px"></p>
-    <p class="rodape-versao"><span id="versaoLogin">V 0.0.26</span> · <span id="quemEntrou"></span></p>
+    <p class="rodape-versao"><span id="versaoLogin">V 0.0.27</span> · <span id="quemEntrou"></span></p>
   </div>
 </div>
 
@@ -259,7 +259,7 @@ tbody tr:hover{background:#f8fafc}
     </div>
     <nav id="menu"></nav>
     <div class="pe-lateral">
-      <div class="selo-versao" id="versaoSelo">V 0.0.26</div>
+      <div class="selo-versao" id="versaoSelo">V 0.0.27</div>
       <div class="usuario"><strong>Frank</strong><span>Administrador</span></div>
       <button class="btn" style="width:100%;height:34px;font-size:12.5px;margin-bottom:6px" id="btnInstalarLateral">Instalar App</button>
       <button class="btn sec" style="width:100%;height:34px;font-size:12.5px" id="btnSair">Sair</button>
@@ -275,7 +275,7 @@ tbody tr:hover{background:#f8fafc}
           </svg>
         </div>
         <div class="logo-txt"><strong style="font-size:13px">Auto Posto Icavel</strong>
-          <span id="versaoTopoMobile" style="font-size:10px;color:#94a3b8;font-weight:600">V 0.0.26</span>
+          <span id="versaoTopoMobile" style="font-size:10px;color:#94a3b8;font-weight:600">V 0.0.27</span>
         </div>
       </div>
       <div style="display:flex;gap:6px">
@@ -288,7 +288,7 @@ tbody tr:hover{background:#f8fafc}
     <main id="view"></main>
     <div class="rodape">
       <span>Auto Posto Icavel · dados salvos neste navegador</span>
-      <span id="versaoRodape">V 0.0.26</span>
+      <span id="versaoRodape">V 0.0.27</span>
     </div>
   </div>
 
@@ -296,7 +296,7 @@ tbody tr:hover{background:#f8fafc}
 
 <!-- Versão sempre à vista: fica fixa no canto de TODA tela,
      inclusive no login e nas telas que rolam muito. -->
-<div id="etiquetaVersao" class="etiqueta-versao" title="Versão do sistema">V 0.0.26</div>
+<div id="etiquetaVersao" class="etiqueta-versao" title="Versão do sistema">V 0.0.27</div>
 
 <div class="flash" id="flash"></div>
 
@@ -1016,7 +1016,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.0.26";
+var VERSAO = "V 0.0.27";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -4061,6 +4061,99 @@ function notasDaCarrada(id){
 function itensDaNota(id){
   return DB.itens.filter(function(i){ return i.nota_id === id; });
 }
+
+/* ============================================================
+   UMA NOTA, UMA VEZ
+
+   BUG QUE ISTO CONSERTA (visto na tela em 01/01/2027):
+   a carrada C3 mostrava 33.000 L, "2 notas fiscais" e R$ 50.000,
+   mas a tabela tinha 4 NFs somando 23.000 L e R$ 115.000.
+
+   Causa: quando uma NF é aceita, o banco cria a linha em
+   `notas_fiscais` (+ `nf_itens`) E deixa a mesma nota em
+   `importacoes_nf` (+ `importacoes_nf_itens`), ligada à carrada.
+   A tela somava as duas tabelas: a mesma nota entrava duas vezes.
+
+   Agora existe UMA lista por carrada, com a nota identificada pela
+   chave de acesso (o número único da NF no Brasil). A fonte oficial
+   é `notas_fiscais` — a nota que já passou pela conferência. A
+   importação só entra na conta enquanto estiver PENDENTE, e nunca
+   se a mesma chave já estiver na lista.
+   ============================================================ */
+
+/* a identidade da nota: chave de acesso, ou número+série */
+function chaveDaNota(o){
+  if (o.chave_acesso && String(o.chave_acesso).length >= 20) return "ch:" + String(o.chave_acesso);
+  return "nf:" + String(o.numero || "") + "|" + String(o.serie || "");
+}
+
+/* O posto de uma nota de `notas_fiscais`.
+   A tabela notas_fiscais não guarda o posto (ele vive na importação
+   que originou a nota), então procuramos a importação pela chave. */
+function postoDaNotaFiscal(n){
+  var imp = (DB.importacoes || []).filter(function(i){
+    if (n.chave_acesso && i.chave_acesso) return i.chave_acesso === n.chave_acesso;
+    return String(i.numero || "") === String(n.numero || "") &&
+           String(i.serie || "") === String(n.serie || "");
+  })[0];
+  return imp && imp.posto ? imp.posto : null;
+}
+
+/* LISTA ÚNICA das notas de uma carrada.
+   Devolve, para cada nota: origem ('conferida' | 'pendente'),
+   numero, serie, fornecedor, posto, litros, valor, id e id_imp. */
+function notasDaCarradaUnificadas(id){
+  var lista = [];
+  var vistos = {};
+
+  // 1) notas conferidas (fonte oficial: já entraram no estoque)
+  notasDaCarrada(id).forEach(function(n){
+    var k = chaveDaNota(n);
+    vistos[k] = true;
+    var litros = itensDaNota(n.id).reduce(function(s, i){
+      return s + (Number(i.quantidade) || 0);
+    }, 0);
+    lista.push({
+      origem: "conferida",
+      id: n.id,
+      numero: n.numero,
+      serie: n.serie,
+      fornecedor: n.emitente_nome,
+      posto: postoDaNotaFiscal(n),
+      litros: litros,
+      valor: Number(n.valor_total) || 0
+    });
+  });
+
+  // 2) importações ainda pendentes, ligadas a esta carrada.
+  //    Se a mesma chave já está na lista, NÃO entra de novo.
+  (DB.importacoes || []).forEach(function(i){
+    if (i.carrada_id !== id) return;
+    if (String(i.status) === "aceita") return;      // já virou nota conferida
+    var k = chaveDaNota(i);
+    if (vistos[k]) return;
+    vistos[k] = true;
+    var litros = itensDaImportacao(i.id).reduce(function(s, x){
+      return s + (Number(x.quantidade) || 0);
+    }, 0);
+    lista.push({
+      origem: "pendente",
+      id: null,
+      id_imp: i.id,
+      numero: i.numero,
+      serie: i.serie,
+      fornecedor: i.emitente_nome,
+      posto: i.posto,
+      litros: litros,
+      valor: Number(i.valor_total_nota) || 0
+    });
+  });
+
+  lista.sort(function(a, b){
+    return String(a.numero || "").localeCompare(String(b.numero || ""));
+  });
+  return lista;
+}
 /* Os postos que as notas desta carrada realmente atendem.
    Uma carrada pode abastecer mais de um posto. */
 function postosDaCarrada(c){
@@ -4074,14 +4167,12 @@ function postosDaCarrada(c){
 }
 
 function totalCarrada(id){
-  return notasDaCarrada(id).reduce(function(s,n){ return s + (Number(n.valor_total) || 0); }, 0);
+  /* valor das notas — pela lista única (cada nota contada uma vez) */
+  return notasDaCarradaUnificadas(id).reduce(function(s,n){ return s + (Number(n.valor) || 0); }, 0);
 }
 function litrosCarrada(id){
-  var t = 0;
-  notasDaCarrada(id).forEach(function(n){
-    itensDaNota(n.id).forEach(function(i){ t += Number(i.quantidade) || 0; });
-  });
-  return t;
+  /* litros das notas — pela lista única (cada nota contada uma vez) */
+  return notasDaCarradaUnificadas(id).reduce(function(s,n){ return s + (Number(n.litros) || 0); }, 0);
 }
 
 function nomeCaminhao(id){
@@ -4097,24 +4188,16 @@ function capacidadeCarrada(c){
    MAIS as notas digitadas dentro dela. É a mesma conta que o banco
    faz em fechar_carrada(), para a tela e o banco concordarem. */
 function litrosDaCarrada(c){
-  var total = 0;
-
-  // notas importadas vinculadas
-  (DB.importacoes || []).forEach(function(i){
-    if (i.carrada_id !== c.id) return;
-    itensDaImportacao(i.id).forEach(function(x){
-      total += Number(x.quantidade) || 0;
-    });
-  });
-
-  // notas digitadas dentro da carrada
-  total += litrosCarrada(c.id);
-
-  // o campo guardado só vale quando a carrada está fechada
-  // (aí ele é a soma conferida pelo banco)
+  /* o campo guardado só vale quando a carrada está fechada
+     (aí ele é a soma conferida pelo banco) */
   if (c.fechada && Number(c.litros_total) > 0) return Number(c.litros_total);
 
-  return total;
+  /* Lista ÚNICA: cada nota entra uma vez só.
+     Antes somava importacoes_nf + notas_fiscais e contava a mesma
+     NF duas vezes (dava 33.000 L numa carrada de 23.000 L). */
+  return notasDaCarradaUnificadas(c.id).reduce(function(s, n){
+    return s + (Number(n.litros) || 0);
+  }, 0);
 }
 
 function progressoLitros(c){
@@ -4170,7 +4253,7 @@ function telaCarradas(host){
 
   var lista = DB.carradas.slice().sort(function(a,b){ return a.data < b.data ? 1 : -1; });
   var corpo = lista.length ? lista.map(function(c){
-    var nfs = notasDaCarrada(c.id).length;
+    var nfs = notasDaCarradaUnificadas(c.id).length;
     return '<tr data-abrir="' + c.id + '" style="cursor:pointer">' +
       '<td>' + badgeCod(c.codigo ? ("C" + c.codigo) : "—") + '</td>' +
       '<td>' + dataBR(c.data) + '</td>' +
@@ -4303,7 +4386,7 @@ function telaCarradaDetalhe(host, id){
   if (!c){ CARRADA_ABERTA = null; return ir("carradas"); }
 
   var pode = PODE("lancar_compras");
-  var nfs = notasDaCarrada(id);
+  var nfs = notasDaCarradaUnificadas(id);
 
   var cap = capacidadeCarrada(c);
   var feito = litrosDaCarrada(c);
@@ -4352,7 +4435,7 @@ function telaCarradaDetalhe(host, id){
     return i.status === "pendente" && !i.carrada_id;
   });
 
-  if (jaNaCarrada.length || disponiveis.length || !c.fechada){
+  if (nfs.length || disponiveis.length || !c.fechada){
     html += '<div class="card" style="padding:16px;margin-bottom:14px">' +
       '<div class="user-topo"><div><h3 style="font-size:13.5px">Notas fiscais da carrada</h3>' +
       '<p class="sub" style="margin:0">Cada nota vai para um posto. A soma delas tem de fechar ' +
@@ -4362,24 +4445,56 @@ function telaCarradaDetalhe(host, id){
           (completo ? '#166534' : '#92400e') + '">' + lit(feito) + ' de ' + (cap ? lit(cap) : '—') + '</span>' +
       '</div></div>';
 
-    if (jaNaCarrada.length){
+    if (nfs.length){
+      /* uma linha por nota, sem repetir. O total da tabela agora é o
+         MESMO número do cartão "Litros na carrada" — antes a tabela
+         mostrava as importações e o cartão somava tudo duas vezes. */
+      var somaTabL = nfs.reduce(function(s,n){ return s + n.litros; }, 0);
+      var somaTabV = nfs.reduce(function(s,n){ return s + n.valor; }, 0);
       html += '<div class="tabela-wrap" style="margin-top:12px"><table><thead><tr>' +
         '<th>NF</th><th>Fornecedor</th><th>Posto da nota</th><th class="num">Litros</th>' +
-        '<th class="num">Valor</th>' + (!c.fechada && pode ? '<th></th>' : '') +
+        '<th class="num">Valor</th><th>Situação</th>' + (!c.fechada && pode ? '<th></th>' : '') +
         '</tr></thead><tbody>' +
-        jaNaCarrada.map(function(i){
-          var its = itensDaImportacao(i.id);
-          var l = its.reduce(function(s,x){ return s + Number(x.quantidade || 0); }, 0);
+        nfs.map(function(n){
+          var situacao = n.origem === "conferida"
+            ? '<span class="badge-papel" style="background:#dcfce7;color:#166534">conferida</span>'
+            : '<span class="badge-papel" style="background:#fef3c7;color:#92400e">a conferir</span>';
+          /* Só a nota AINDA A CONFERIR pode ser tirada da carrada.
+             A conferida já deu entrada no estoque e no tanque; tirá-la
+             daqui deixaria o estoque mentindo. Para essas, a saída é
+             excluir a nota pela tela de Compras. */
+          var acao = '';
+          if (!c.fechada && pode){
+            acao = n.origem === "pendente"
+              ? '<td><button class="btn sec mini" data-soltar="' + (n.id_imp || "") + '">Tirar</button></td>'
+              : '<td><span class="sub" style="font-size:11px">já no estoque</span></td>';
+          }
           return '<tr>' +
-            '<td class="negrito">' + esc(i.numero || "—") + (i.serie ? '/' + esc(i.serie) : '') + '</td>' +
-            '<td>' + esc(i.emitente_nome || "—") + '</td>' +
-            '<td class="negrito">' + esc(i.posto || "—") + '</td>' +
-            '<td class="num">' + lit(l) + '</td>' +
-            '<td class="num">' + brl(i.valor_total_nota || 0) + '</td>' +
-            (!c.fechada && pode
-              ? '<td><button class="btn sec mini" data-soltar="' + i.id + '">Tirar</button></td>' : '') +
+            '<td class="negrito">' + esc(n.numero || "—") + (n.serie ? '/' + esc(n.serie) : '') + '</td>' +
+            '<td>' + esc(n.fornecedor || "—") + '</td>' +
+            '<td class="negrito">' + esc(n.posto || "—") + '</td>' +
+            '<td class="num">' + lit(n.litros) + '</td>' +
+            '<td class="num">' + brl(n.valor) + '</td>' +
+            '<td>' + situacao + '</td>' +
+            acao +
           '</tr>';
-        }).join("") + '</tbody></table></div>';
+        }).join("") +
+        '<tr style="background:#f1f5f9;font-weight:700;border-top:2px solid #0f172a">' +
+          '<td colspan="3">TOTAL · ' + n0(nfs.length) + ' nota(s)</td>' +
+          '<td class="num">' + lit(somaTabL) + '</td>' +
+          '<td class="num">' + brl(somaTabV) + '</td>' +
+          '<td colspan="' + ((!c.fechada && pode) ? '2' : '1') + '"></td>' +
+        '</tr>' +
+        '</tbody></table></div>';
+
+      /* se o cartão e a tabela divergirem, algo está errado: avisa em
+         vez de mostrar dois números diferentes sem explicação */
+      if (Math.abs(somaTabL - feito) > 0.01){
+        html += '<div class="aviso-lista" style="background:#fef2f2;border-color:#fecaca;color:#991b1b;margin-top:10px">' +
+          'A soma da tabela (' + lit(somaTabL) + ') não bate com o total da carrada (' + lit(feito) +
+          '). Isso acontece quando a carrada foi fechada e o valor gravado é outro. ' +
+          'Se não for o caso, me avise.</div>';
+      }
     } else {
       html += '<p class="sub" style="margin-top:10px">Nenhuma nota vinculada ainda.</p>';
     }
