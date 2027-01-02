@@ -185,6 +185,18 @@ tbody tr:hover{background:#f8fafc}
 .abas button{padding:9px 14px;font-size:13px;font-weight:600;color:var(--txt2);border-bottom:2px solid transparent;margin-bottom:-1px}
 .abas button.ativo{color:var(--azul);border-bottom-color:var(--azul)}
 
+/* ---- trilha das etapas da carrada ---- */
+.trilha-etapas{display:flex;align-items:stretch;gap:0;margin:14px 0 0;flex-wrap:wrap}
+.trilha-item{flex:1 1 130px;min-width:118px;border:1.5px solid;border-radius:9px;
+  padding:9px 8px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:4px}
+.trilha-bola{width:22px;height:22px;border-radius:50%;color:#fff;font-size:11.5px;font-weight:700;
+  display:flex;align-items:center;justify-content:center}
+.trilha-nome{font-size:11.5px;font-weight:600;line-height:1.25}
+.trilha-agora{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.3px;color:#92400e}
+.trilha-seta{display:flex;align-items:center;padding:0 5px;font-size:15px;font-weight:700}
+.etapa-corpo{margin-top:14px;padding-top:14px;border-top:1px solid var(--linha)}
+@media(max-width:620px){.trilha-seta{display:none}.trilha-item{flex:1 1 100%;flex-direction:row;justify-content:flex-start;text-align:left}}
+
 .lista-versao{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:600}
 .aviso-lista{background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;border-radius:8px;
   padding:11px 13px;font-size:12px;line-height:1.5;margin-bottom:14px}
@@ -242,7 +254,7 @@ tbody tr:hover{background:#f8fafc}
 
     <button class="btn sec" id="btnInstalarLogin" style="width:100%;margin-top:2px">Instalar App</button>
     <p class="dica-login" id="dicaInstalarLogin" hidden style="text-align:center;margin-top:8px"></p>
-    <p class="rodape-versao"><span id="versaoLogin">V 0.0.27</span> · <span id="quemEntrou"></span></p>
+    <p class="rodape-versao"><span id="versaoLogin">V 0.0.28</span> · <span id="quemEntrou"></span></p>
   </div>
 </div>
 
@@ -259,7 +271,7 @@ tbody tr:hover{background:#f8fafc}
     </div>
     <nav id="menu"></nav>
     <div class="pe-lateral">
-      <div class="selo-versao" id="versaoSelo">V 0.0.27</div>
+      <div class="selo-versao" id="versaoSelo">V 0.0.28</div>
       <div class="usuario"><strong>Frank</strong><span>Administrador</span></div>
       <button class="btn" style="width:100%;height:34px;font-size:12.5px;margin-bottom:6px" id="btnInstalarLateral">Instalar App</button>
       <button class="btn sec" style="width:100%;height:34px;font-size:12.5px" id="btnSair">Sair</button>
@@ -275,7 +287,7 @@ tbody tr:hover{background:#f8fafc}
           </svg>
         </div>
         <div class="logo-txt"><strong style="font-size:13px">Auto Posto Icavel</strong>
-          <span id="versaoTopoMobile" style="font-size:10px;color:#94a3b8;font-weight:600">V 0.0.27</span>
+          <span id="versaoTopoMobile" style="font-size:10px;color:#94a3b8;font-weight:600">V 0.0.28</span>
         </div>
       </div>
       <div style="display:flex;gap:6px">
@@ -288,7 +300,7 @@ tbody tr:hover{background:#f8fafc}
     <main id="view"></main>
     <div class="rodape">
       <span>Auto Posto Icavel · dados salvos neste navegador</span>
-      <span id="versaoRodape">V 0.0.27</span>
+      <span id="versaoRodape">V 0.0.28</span>
     </div>
   </div>
 
@@ -296,7 +308,7 @@ tbody tr:hover{background:#f8fafc}
 
 <!-- Versão sempre à vista: fica fixa no canto de TODA tela,
      inclusive no login e nas telas que rolam muito. -->
-<div id="etiquetaVersao" class="etiqueta-versao" title="Versão do sistema">V 0.0.27</div>
+<div id="etiquetaVersao" class="etiqueta-versao" title="Versão do sistema">V 0.0.28</div>
 
 <div class="flash" id="flash"></div>
 
@@ -520,6 +532,18 @@ async function gravandoSemColuna(tabela, operacao, registro){
   for (var tentativa = 0; tentativa < 8; tentativa++){
     var r = await operacao(limpo);
     if (!r.error) {
+      /* O RLS RECUSA EM SILÊNCIO.
+         Quando falta política de UPDATE numa tabela, o banco não
+         devolve erro: devolve ZERO linhas. O app dizia "salvo" e nada
+         tinha sido gravado — foi assim que o caminhão da carrada
+         "não salvava". Agora, se o pedido era mudar uma linha que
+         existe e nenhuma voltou, isso é tratado como falha. */
+      if (r.data && r.data.length === 0){
+        return { ok:false,
+                 erro:"O banco não gravou a alteração (0 linhas afetadas). " +
+                      "Isso acontece quando falta a política de UPDATE na tabela " + tabela + ". " +
+                      "Rode o SQL 30 no Supabase para liberar." };
+      }
       if (fora.length){
         return { ok:true, dados: r.data,
                  aviso: "O banco não tem a(s) coluna(s) " + fora.join(", ") +
@@ -910,6 +934,26 @@ function avisoCarradasIncompletas(lista){
   });
 }
 
+/* chama a etapa no banco — a ordem é conferida lá, não aqui */
+async function concluirEtapa(carradaId, etapa, dados){
+  var r = await CLIENTE.rpc("concluir_etapa", {
+    p_carrada: carradaId,
+    p_etapa:   etapa,
+    p_dados:   dados || {}
+  });
+  if (r.error) return { ok:false, erro: r.error.message };
+  return { ok:true, dados: r.data };
+}
+
+/* o nome da próxima etapa, para o recado depois de concluir */
+function etiquetaDaProxima(d){
+  if (!d) return "—";
+  var p = d.proxima;
+  if (!p) return "Concluída";
+  for (var i = 0; i < ETAPAS.length; i++) if (ETAPAS[i].id === p) return ETAPAS[i].nome;
+  return "Concluída";
+}
+
 async function aceitarImportacao(id, descarga, posto){
   var r = await CLIENTE.rpc("aceitar_importacao", {
     p_importacao: id, p_descarga: descarga, p_posto: posto
@@ -1016,7 +1060,7 @@ function compraParaBanco(c){
   };
 }
 
-var VERSAO = "V 0.0.27";
+var VERSAO = "V 0.0.28";
 var MESES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 var MESES_LONGOS = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
 var POSTOS = ["Posto 1","Posto 2"];
@@ -1415,7 +1459,6 @@ var MENU = [
   { id:"vendas", nome:"Vendas" },
   { id:"compras", nome:"Compras" },
   { id:"carradas", nome:"Carradas" },
-  { id:"importar", nome:"Importar NF" },
   { id:"medicao", nome:"Medição" },
   { id:"estoque", nome:"Estoque" },
   { id:"relatorios", nome:"Relatórios" },
@@ -1446,7 +1489,9 @@ function ir(tela){
   else if (tela === "vendas") telaVendas(host);
   else if (tela === "compras") telaCompras(host);
   else if (tela === "carradas") telaCarradas(host);
-  else if (tela === "importar") telaImportar(host);
+  /* Importar NF passou a morar DENTRO de Compras (pedido de 01/01/2027).
+     Quem chega por um link antigo cai na aba certa de Compras. */
+  else if (tela === "importar"){ ABA_COMPRA = "importar"; TELA = "compras"; montarMenu(); telaCompras(host); }
   else if (tela === "medicao") telaMedicao(host);
   else if (tela === "estoque") telaEstoque(host);
   else if (tela === "relatorios") telaRelatorios(host);
@@ -2010,9 +2055,46 @@ function telaVendas(host){
 /* ============================================================
    TELA: COMPRAS
    ============================================================ */
+/* ============================================================
+   TELA: COMPRAS (com abas)
+
+   O menu "Importar NF" passou a morar AQUI dentro, na aba
+   Importar NF (pedido do dono em 01/01/2027). Comprar começa
+   pela nota: importar a NF e depois lançar/conferir.
+   ============================================================ */
 function telaCompras(host){
+  var abas = [
+    { id:"lancamentos", nome:"Lançamentos" },
+    { id:"importar",    nome:"Importar NF" }
+  ];
+
+  var html = '<div class="cabecalho"><div><h2 class="titulo">Compras</h2>' +
+    '<p class="sub">Notas de compra, importação da NF e entradas por fornecedor</p></div></div>';
+
+  html += '<div class="abas">' + abas.map(function(a){
+    return '<button data-abacompra="' + a.id + '" class="' + (ABA_COMPRA === a.id ? "ativo" : "") + '">' + a.nome + '</button>';
+  }).join("") + '</div><div id="corpoCompra"></div>';
+
+  host.innerHTML = html;
+
+  Array.prototype.forEach.call(host.querySelectorAll("[data-abacompra]"), function(b){
+    b.onclick = function(){
+      ABA_COMPRA = b.getAttribute("data-abacompra");
+      telaCompras(host);
+    };
+  });
+
+  var corpo = document.getElementById("corpoCompra");
+  if (ABA_COMPRA === "importar"){
+    telaImportar(corpo);
+  } else {
+    telaComprasLancamentos(corpo);
+  }
+}
+
+function telaComprasLancamentos(host){
   var html = '';
-  html += '<div class="cabecalho"><div><h2 class="titulo">Compras</h2>' +
+  html += '<div class="cabecalho"><div><h2 class="titulo" style="font-size:15px">Lançamentos de compra</h2>' +
     '<p class="sub">Entradas de combustível por fornecedor</p></div></div>';
 
   html += '<div class="card" style="margin-bottom:14px"><form id="fCompra" class="form-linha">' +
@@ -4380,6 +4462,134 @@ function telaCarradas(host){
   };
 }
 
+/* ============================================================
+   ETAPAS DA CARRADA
+
+   ORDEM DITADA PELO DONO (01/01/2027):
+     Compras -> Pagamento -> Transporte -> Recebimento -> Dar entrada no estoque
+
+   A ordem é cobrada pelo BANCO (SQL 30): não dá para dar entrada no
+   estoque sem passar pelas etapas anteriores, nem pela tela nem por
+   fora dela. Aqui a tela mostra onde a carrada está e cobra os dados
+   de cada etapa.
+   ============================================================ */
+var ETAPAS = [
+  { id:"compras",     nome:"Compras",                icone:"1" },
+  { id:"pagamento",   nome:"Pagamento",              icone:"2" },
+  { id:"transporte",  nome:"Transporte",             icone:"3" },
+  { id:"recebimento", nome:"Recebimento",            icone:"4" },
+  { id:"estoque",     nome:"Dar entrada no estoque", icone:"5" }
+];
+
+function etapaIndice(e){
+  for (var i = 0; i < ETAPAS.length; i++) if (ETAPAS[i].id === e) return i + 1;
+  if (e === "concluida") return 6;
+  return 1;
+}
+function etapaAtual(c){ return c.etapa || "compras"; }
+function proximaDaEtapa(e){ return ETAPAS[etapaIndice(e)] ? ETAPAS[etapaIndice(e)].id : null; }
+
+/* o desenho da trilha de etapas */
+function trilhaEtapas(c){
+  var atual = etapaIndice(etapaAtual(c));
+  var concluiu = etapaAtual(c) === "concluida";
+
+  return '<div class="trilha-etapas">' + ETAPAS.map(function(e, i){
+    var n = i + 1;
+    var feita = concluiu || atual > n;
+    var ehAtual = !concluiu && atual === n;
+    var cor = feita ? '#15803d' : (ehAtual ? '#b45309' : '#cbd5e1');
+    var fundo = feita ? '#dcfce7' : (ehAtual ? '#fef3c7' : '#f8fafc');
+    return '<div class="trilha-item" style="border-color:' + cor + ';background:' + fundo + '">' +
+      '<div class="trilha-bola" style="background:' + cor + '">' + (feita ? '✓' : n) + '</div>' +
+      '<div class="trilha-nome">' + esc(e.nome) + '</div>' +
+      (ehAtual ? '<div class="trilha-agora">etapa atual</div>' : '') +
+      '</div>' +
+      (i < ETAPAS.length - 1 ? '<div class="trilha-seta" style="color:' + cor + '">→</div>' : '');
+  }).join("") + '</div>';
+}
+
+/* o formulário da etapa em que a carrada está */
+function corpoEtapa(c){
+  var e = etapaAtual(c);
+  var pode = PODE("lancar_compras");
+
+  if (e === "concluida"){
+    return '<div class="aviso-lista" style="background:#dcfce7;border-color:#86efac;color:#166534">' +
+      'Todas as etapas foram cumpridas. O estoque desta carrada já foi lançado' +
+      (c.estoque_em ? ' em ' + dataBR(String(c.estoque_em).slice(0,10)) : '') + '.</div>';
+  }
+
+  if (!pode){
+    return '<p class="sub" style="margin:8px 0 0">Você não tem permissão para mexer nas etapas desta carrada.</p>';
+  }
+
+  if (e === "compras"){
+    return '<p class="sub" style="margin:8px 0 10px">Confira se todas as NFs da carrada estão aqui, com os litros lançados.</p>' +
+      '<div class="acoes-form"><button class="btn" id="btnEtapa">Concluir Compras e ir para o Pagamento</button>' +
+      '<button class="btn sec" id="btnIrImportar">Importar outra NF</button></div>';
+  }
+
+  if (e === "pagamento"){
+    return '<form id="fEtapa" class="form-linha">' +
+      '<div class="campo"><label>Valor pago (R$)</label>' +
+        '<input name="valor_pago" inputmode="decimal" placeholder="0,00" value="' +
+        (Number(c.valor_pago) > 0 ? String(c.valor_pago).replace('.', ',') : "") + '" required></div>' +
+      '<div class="campo"><label>Forma de pagamento</label><select name="forma_pagamento_id">' +
+        '<option value="">—</option>' +
+        DB.formas.map(function(f){
+          return '<option value="' + f.id + '"' +
+            (f.id === c.forma_pagamento_id ? ' selected' : '') + '>' + esc(f.nome) + '</option>';
+        }).join("") + '</select></div>' +
+      '<div class="acoes-form"><button class="btn" type="submit">Concluir Pagamento</button></div>' +
+      '</form>';
+  }
+
+  if (e === "transporte"){
+    return '<form id="fEtapa" class="form-linha">' +
+      '<div class="campo"><label>Caminhão</label><select name="caminhao_id">' +
+        '<option value="">— escolha —</option>' +
+        DB.caminhoes.map(function(m){
+          return '<option value="' + m.id + '"' +
+            (m.id === c.caminhao_id ? ' selected' : '') + '>' + esc(m.nome) +
+            (m.codigo ? ' · ' + esc(m.codigo) : '') + ' · ' + lit(m.capacidade_litros) + '</option>';
+        }).join("") + '</select></div>' +
+      '<div class="campo"><label>Transportadora</label><select name="transportadora_id">' +
+        '<option value="">—</option>' +
+        DB.fornecedores.filter(function(f){ return !f.tipo || f.tipo === "transportadora"; })
+          .map(function(f){
+            return '<option value="' + f.id + '"' +
+              (f.id === c.transportadora_id ? ' selected' : '') + '>' + esc(f.nome) + '</option>';
+          }).join("") + '</select></div>' +
+      '<div class="campo"><label>Motorista</label><input name="motorista" value="' +
+        esc(c.motorista || "") + '" placeholder="nome do motorista"></div>' +
+      '<div class="campo"><label>Placa</label><input name="placa" value="' +
+        esc(c.placa || "") + '" placeholder="ABC1D23" style="text-transform:uppercase"></div>' +
+      '<div class="campo"><label>Frete (R$)</label><input name="valor_frete" inputmode="decimal" value="' +
+        (Number(c.valor_frete) > 0 ? String(c.valor_frete).replace('.', ',') : "") + '" placeholder="0,00"></div>' +
+      '<div class="acoes-form"><button class="btn" type="submit">Concluir Transporte</button></div>' +
+      '</form>';
+  }
+
+  if (e === "recebimento"){
+    return '<form id="fEtapa" class="form-linha">' +
+      '<div class="campo"><label>Data em que o combustível chegou</label>' +
+        '<input type="date" name="data_recebimento" value="' + hojeISO() + '" required></div>' +
+      '<div class="acoes-form"><button class="btn" type="submit">Concluir Recebimento</button></div>' +
+      '</form>' +
+      '<p class="sub" style="margin-top:8px;font-size:11.5px">Depois do recebimento libera a entrada no estoque: ' +
+      'é a conferência da NF que abastece o tanque.</p>';
+  }
+
+  /* etapa 'estoque' — a entrada é feita na conferência da NF */
+  return '<div class="aviso-lista" style="background:#eff6ff;border-color:#bfdbfe;color:#1e40af">' +
+    'A carrada já passou por pagamento, transporte e recebimento. ' +
+    'A entrada no estoque é feita <strong>conferindo e aceitando a NF</strong>.' +
+    (Number(feitoAquiCarrada(c)) > 0 ? '' : '') + '</div>' +
+    '<div class="acoes-form" style="margin-top:10px"><button class="btn" id="btnIrImportar">Conferir as NFs e dar entrada</button></div>';
+}
+function feitoAquiCarrada(){ return 0; }
+
 /* ---------- detalhe da carrada ---------- */
 function telaCarradaDetalhe(host, id){
   var c = DB.carradas.filter(function(x){ return x.id === id; })[0];
@@ -4410,6 +4620,16 @@ function telaCarradaDetalhe(host, id){
       (c.fechada && PODE("excluir_lancamentos") ? '<button class="btn sec" id="btnReabrir">Reabrir</button>' : '') +
       '<button class="btn sec" id="btnVoltar">Voltar</button>' +
     '</div></div>';
+
+  /* ---------- A SEQUÊNCIA DA CARRADA ---------- */
+  html += '<div class="card" style="padding:16px;margin-bottom:14px">' +
+    '<div class="user-topo"><div>' +
+      '<h3 style="font-size:13.5px;margin:0">Sequência da carrada</h3>' +
+      '<p class="sub" style="margin:0">Compras → Pagamento → Transporte → Recebimento → Dar entrada no estoque. ' +
+      'Nenhuma etapa é saltada.</p></div></div>' +
+    trilhaEtapas(c) +
+    '<div class="etapa-corpo" id="corpoEtapa">' + corpoEtapa(c) + '</div>' +
+    '</div>';
 
   html += '<div class="kpis">' +
     '<div class="card kpi"><span class="kpi-label">Litros na carrada</span><div class="kpi-valor">' + lit(feito) + '</div>' +
@@ -4600,6 +4820,60 @@ function telaCarradaDetalhe(host, id){
   ligarOrdenacao(host);
 
   document.getElementById("btnVoltar").onclick = function(){ CARRADA_ABERTA = null; ir("carradas"); };
+
+  /* ---------- ETAPAS ---------- */
+  var bEt = document.getElementById("btnEtapa");
+  if (bEt) bEt.onclick = async function(){
+    bEt.disabled = true;
+    var r = await concluirEtapa(id, etapaAtual(c), {});
+    bEt.disabled = false;
+    if (!r.ok){ alert("Não foi possível concluir a etapa:\n\n" + r.erro); return; }
+    await recarregar();
+    flash("Etapa concluída. Próxima: " + etiquetaDaProxima(r.dados));
+    ir("carradas");
+  };
+
+  var bImp = document.getElementById("btnIrImportar");
+  if (bImp) bImp.onclick = function(){
+    ABA_COMPRA = "importar";
+    TELA = "compras";
+    montarMenu();
+    ir("compras");
+  };
+
+  var fEt = document.getElementById("fEtapa");
+  if (fEt) fEt.onsubmit = async function(ev){
+    ev.preventDefault();
+    var btn = fEt.querySelector('button[type=submit]');
+    btn.disabled = true;
+    var dados = {};
+    var e = etapaAtual(c);
+
+    if (e === "pagamento"){
+      dados.valor_pago = toNum(fEt.valor_pago.value);
+      dados.forma_pagamento_id = fEt.forma_pagamento_id.value || null;
+    } else if (e === "transporte"){
+      /* o caminhão é gravado ANTES de concluir a etapa (tem política própria) */
+      var cam = fEt.caminhao_id.value;
+      if (cam && cam !== c.caminhao_id){
+        var rc = await alterar("carradas", id, { caminhao_id: cam });
+        if (!rc.ok){ alert("Não foi possível gravar o caminhão:\n\n" + rc.erro); btn.disabled = false; return; }
+      }
+      dados.transportadora_id = fEt.transportadora_id.value || null;
+      dados.motorista = fEt.motorista.value.trim();
+      dados.placa = fEt.placa.value.trim().toUpperCase();
+      dados.valor_frete = toNum(fEt.valor_frete.value) || 0;
+    } else if (e === "recebimento"){
+      dados.data_recebimento = fEt.data_recebimento.value;
+    }
+
+    var r = await concluirEtapa(id, e, dados);
+    btn.disabled = false;
+    if (!r.ok){ alert("Não foi possível concluir a etapa:\n\n" + r.erro); return; }
+    await recarregar();
+    flash("Etapa concluída. Próxima: " + etiquetaDaProxima(r.dados));
+    ir("carradas");
+  };
 
   var bf = document.getElementById("btnFechar");
   if (bf) bf.onclick = function(){
@@ -6267,6 +6541,7 @@ async function importarVendasDaPlanilha(){
    TELA: CADASTROS
    ============================================================ */
 var ABA_CAD = "combustiveis";
+var ABA_COMPRA = "lancamentos";   /* lancamentos | importar */
 
 function telaCadastros(host){
   var abas = [
